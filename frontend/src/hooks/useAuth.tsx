@@ -5,8 +5,7 @@ import type { User } from '../types';
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
+  error: string | null;
   refreshUser: () => Promise<void>;
 }
 
@@ -15,51 +14,47 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const refreshUser = useCallback(async () => {
+  const ensureSession = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     const token = localStorage.getItem('rfs_access_token');
-    if (!token) {
-      setUser(null);
-      setLoading(false);
-      return;
+    if (token) {
+      try {
+        const me = await authApi.me();
+        setUser(me);
+        setLoading(false);
+        return;
+      } catch {
+        localStorage.removeItem('rfs_access_token');
+      }
     }
+
     try {
-      const me = await authApi.me();
-      setUser(me);
-    } catch {
-      localStorage.removeItem('rfs_access_token');
+      const res = await authApi.autoLogin();
+      localStorage.setItem('rfs_access_token', res.access_token);
+      setUser(res.user);
+    } catch (err: any) {
       setUser(null);
+      setError(err.response?.data?.detail || 'Unable to connect to RFS backend server.');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    refreshUser();
-    const handleUnauthorized = () => setUser(null);
+    ensureSession();
+    const handleUnauthorized = () => {
+      localStorage.removeItem('rfs_access_token');
+      ensureSession();
+    };
     window.addEventListener('rfs:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('rfs:unauthorized', handleUnauthorized);
-  }, [refreshUser]);
-
-  const login = async (username: string, password: string) => {
-    const res = await authApi.login(username, password);
-    localStorage.setItem('rfs_access_token', res.access_token);
-    setUser(res.user);
-  };
-
-  const logout = async () => {
-    try {
-      await authApi.logout();
-    } catch {
-      // ignore network failure during logout
-    } finally {
-      localStorage.removeItem('rfs_access_token');
-      setUser(null);
-    }
-  };
+  }, [ensureSession]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, error, refreshUser: ensureSession }}>
       {children}
     </AuthContext.Provider>
   );

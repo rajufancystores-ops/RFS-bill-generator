@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet } from 'react-router-dom';
 import {
   Cloud,
   FilePlus2,
   History,
   LayoutDashboard,
-  LogOut,
   Menu,
   Package,
   X,
@@ -22,14 +21,8 @@ const NAV_ITEMS = [
 ];
 
 export function AppLayout() {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  const handleLogout = async () => {
-    await logout();
-    navigate('/login');
-  };
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between bg-[#1D1D1D] text-white">
@@ -74,9 +67,9 @@ export function AppLayout() {
       </div>
 
       <div className="border-t border-[#C99E38]/25 p-4">
-        <div className="mb-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs">
-          <div className="text-stone-400">Signed in as</div>
-          <div className="mt-0.5 font-semibold text-white">{user?.username}</div>
+        <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs">
+          <div className="text-stone-400">Shop Owner Console</div>
+          <div className="mt-0.5 font-semibold text-white">{user?.username || 'admin'}</div>
           <div className="mt-1.5 flex items-center gap-1.5">
             <span
               className={`h-2 w-2 rounded-full ${
@@ -88,14 +81,6 @@ export function AppLayout() {
             </span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-sm font-medium text-stone-200 transition hover:border-[#C99E38]/60 hover:bg-white/10"
-        >
-          <LogOut className="h-4 w-4" />
-          Sign Out
-        </button>
       </div>
     </div>
   );

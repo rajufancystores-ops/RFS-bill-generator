@@ -80,6 +80,12 @@ def test_full_end_to_end_workflow(client: TestClient):
     assert me_res.status_code == 200
     assert me_res.json()["username"] == "rfs_admin"
 
+    # 3b. Single-admin auto-login
+    auto_res = client.post("/api/auth/auto-login")
+    assert auto_res.status_code == 200
+    assert auto_res.json()["user"]["username"] == "rfs_admin"
+    assert auto_res.json()["access_token"]
+
     # 4. Product catalogue CRUD
     prod_list = client.get("/api/products", headers=headers)
     assert prod_list.status_code == 200

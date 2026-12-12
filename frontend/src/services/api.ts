@@ -36,6 +36,10 @@ api.interceptors.response.use(
 );
 
 export const authApi = {
+  autoLogin: async () => {
+    const { data } = await api.post<{ access_token: string; user: User }>('/api/auth/auto-login');
+    return data;
+  },
   login: async (username: string, password: string) => {
     const { data } = await api.post<{ access_token: string; user: User }>('/api/auth/login', {
       username,

@@ -3,7 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.security import create_access_token, verify_password
+from app.core.config import get_settings
+from app.core.security import create_access_token, hash_password, verify_password
 from app.database.session import get_db
 from app.models.user import User
 from app.schemas.auth import LoginRequest, TokenResponse, UserResponse
@@ -19,6 +20,23 @@ def _to_user_response(user: User) -> UserResponse:
         google_drive_email=user.google_drive_email,
         created_at=user.created_at,
     )
+
+
+@router.post("/auto-login", response_model=TokenResponse)
+def auto_login(db: Session = Depends(get_db)) -> TokenResponse:
+    """Issue a session token directly for the single shop-owner admin account."""
+    user = db.scalar(select(User).order_by(User.id.asc()))
+    if not user:
+        settings = get_settings()
+        user = User(
+            username=settings.admin_username,
+            password_hash=hash_password(settings.admin_password or "rfs-single-admin"),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    token = create_access_token(subject=user.username)
+    return TokenResponse(access_token=token, user=_to_user_response(user))
 
 
 @router.post("/login", response_model=TokenResponse)

@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+import secrets
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -26,15 +27,16 @@ ORIGINAL_EXCEL_ITEMS = [
 
 
 def ensure_initial_data(db: Session) -> None:
-    """Seed initial admin user (when env vars provided) and original catalogue/reference invoice on empty DB."""
+    """Seed single admin user and original catalogue/reference invoice on empty DB."""
     settings = get_settings()
 
     user_count = db.scalar(select(func.count(User.id))) or 0
-    if user_count == 0 and settings.admin_username and settings.admin_password:
+    if user_count == 0:
+        initial_pw = settings.admin_password or secrets.token_urlsafe(24)
         db.add(
             User(
                 username=settings.admin_username,
-                password_hash=hash_password(settings.admin_password),
+                password_hash=hash_password(initial_pw),
             )
         )
         db.commit()

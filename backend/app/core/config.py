@@ -32,7 +32,7 @@ class Settings:
         self.token_expire_minutes: int = int(os.getenv("TOKEN_EXPIRE_MINUTES", "1440"))
         self.frontend_url: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
         self.backend_url: str = os.getenv("BACKEND_URL", "http://localhost:8000")
-        self.admin_username: str = os.getenv("ADMIN_USERNAME", "").strip()
+        self.admin_username: str = os.getenv("ADMIN_USERNAME", "admin").strip() or "admin"
         self.admin_password: str = os.getenv("ADMIN_PASSWORD", "")
 
         self.google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "").strip()
