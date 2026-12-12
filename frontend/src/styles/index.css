@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: 'Noto Sans', system-ui, -apple-system, sans-serif;
+    background-color: #f6f1e6;
+    color: #1d1d1d;
+  }
+}
+
+.rfs-card {
+  @apply rounded-2xl border border-[#DFD2B8] bg-[#FDF9F0] shadow-sm;
+}
+
+.rfs-input {
+  @apply w-full rounded-xl border border-[#D4C3A1] bg-white px-3.5 py-2.5 text-sm text-[#1D1D1D] placeholder-[#8A7D65] transition focus:border-[#C99E38] focus:outline-none focus:ring-2 focus:ring-[#C99E38]/25;
+}
+
+.rfs-btn-gold {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#D7AE4B] to-[#B88B28] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:from-[#DFB857] hover:to-[#A67C20] disabled:cursor-not-allowed disabled:opacity-55;
+}
+
+.rfs-btn-dark {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-[#C99E38]/60 bg-[#1D1D1D] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2C2C2C] disabled:cursor-not-allowed disabled:opacity-55;
+}
+
+.rfs-btn-outline {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-[#C9B691] bg-[#FDF9F0] px-4 py-2.5 text-sm font-semibold text-[#1D1D1D] transition hover:border-[#C99E38] hover:bg-[#F5ECD9] disabled:cursor-not-allowed disabled:opacity-55;
+}

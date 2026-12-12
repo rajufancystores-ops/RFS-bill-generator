@@ -1,0 +1,289 @@
+import json
+from datetime import datetime, timezone
+from io import BytesIO
+from urllib.parse import urlencode
+
+import httpx
+import jwt
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.constants import DRIVE_FOLDER_NAME
+from app.core.security import ALGORITHM, decrypt_secret_text, encrypt_secret_text
+from app.models.invoice import Invoice
+from app.models.user import User
+
+GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO_URI = "https://www.googleapis.com/oauth2/v2/userinfo"
+DRIVE_SCOPES = [
+    "https://www.googleapis.com/auth/drive.file",
+    "https://www.googleapis.com/auth/userinfo.email",
+    "openid",
+]
+
+
+def create_oauth_state(username: str) -> str:
+    """Create a short-lived signed state JWT for Google OAuth callbacks."""
+    settings = get_settings()
+    payload = {
+        "sub": username,
+        "purpose": "gdrive_oauth",
+        "exp": int(datetime.now(timezone.utc).timestamp()) + 600,
+    }
+    return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
+
+
+def verify_oauth_state(state: str) -> str | None:
+    """Verify OAuth state JWT and return username if valid."""
+    settings = get_settings()
+    try:
+        payload = jwt.decode(state, settings.secret_key, algorithms=[ALGORITHM])
+        if payload.get("purpose") != "gdrive_oauth":
+            return None
+        return payload.get("sub")
+    except jwt.PyJWTError:
+        return None
+
+
+def build_google_auth_url(username: str) -> str:
+    """Build the Google OAuth 2.0 consent URL for Drive access."""
+    settings = get_settings()
+    if not settings.google_drive_configured:
+        raise ValueError(
+            "Google Drive OAuth is not configured on the server (missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)."
+        )
+    params = {
+        "client_id": settings.google_client_id,
+        "redirect_uri": settings.google_redirect_uri,
+        "response_type": "code",
+        "scope": " ".join(DRIVE_SCOPES),
+        "access_type": "offline",
+        "prompt": "consent",
+        "include_granted_scopes": "true",
+        "state": create_oauth_state(username),
+    }
+    return f"{GOOGLE_AUTH_URI}?{urlencode(params)}"
+
+
+def exchange_code_and_connect(db: Session, user: User, code: str) -> User:
+    """Exchange Google authorization code for tokens, store encrypted credentials, and ensure Drive folder."""
+    settings = get_settings()
+    if not settings.google_drive_configured:
+        raise ValueError("Google Drive OAuth is not configured on the server.")
+
+    resp = httpx.post(
+        GOOGLE_TOKEN_URI,
+        data={
+            "code": code,
+            "client_id": settings.google_client_id,
+            "client_secret": settings.google_client_secret,
+            "redirect_uri": settings.google_redirect_uri,
+            "grant_type": "authorization_code",
+        },
+        timeout=20.0,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Failed to connect Google Drive: {resp.text}")
+    token_data = resp.json()
+
+    access_token = token_data.get("access_token")
+    refresh_token = token_data.get("refresh_token")
+
+    # Preserve existing refresh token if Google omits it on re-consent
+    if not refresh_token and user.google_drive_tokens_enc:
+        existing_raw = decrypt_secret_text(user.google_drive_tokens_enc)
+        if existing_raw:
+            refresh_token = json.loads(existing_raw).get("refresh_token")
+
+    email = user.google_drive_email
+    if access_token:
+        uinfo = httpx.get(
+            GOOGLE_USERINFO_URI,
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=15.0,
+        )
+        if uinfo.status_code == 200:
+            email = uinfo.json().get("email") or email
+
+    stored_payload = {
+        "token": access_token,
+        "refresh_token": refresh_token,
+        "token_uri": GOOGLE_TOKEN_URI,
+        "client_id": settings.google_client_id,
+        "client_secret": settings.google_client_secret,
+        "scopes": DRIVE_SCOPES,
+    }
+    user.google_drive_tokens_enc = encrypt_secret_text(json.dumps(stored_payload))
+    user.google_drive_email = email
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    ensure_drive_folder(db, user)
+    return user
+
+
+def _load_credentials(db: Session, user: User) -> Credentials:
+    if not user.google_drive_tokens_enc:
+        raise ValueError("Google Drive is not connected.")
+    raw = decrypt_secret_text(user.google_drive_tokens_enc)
+    if not raw:
+        raise ValueError("Stored Google Drive credentials could not be decrypted. Please reconnect.")
+    data = json.loads(raw)
+    creds = Credentials(
+        token=data.get("token"),
+        refresh_token=data.get("refresh_token"),
+        token_uri=data.get("token_uri", GOOGLE_TOKEN_URI),
+        client_id=data.get("client_id"),
+        client_secret=data.get("client_secret"),
+        scopes=data.get("scopes", DRIVE_SCOPES),
+    )
+    if creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+        data["token"] = creds.token
+        user.google_drive_tokens_enc = encrypt_secret_text(json.dumps(data))
+        db.add(user)
+        db.commit()
+    return creds
+
+
+def ensure_drive_folder(db: Session, user: User) -> str:
+    """Ensure the 'RFS Invoices' folder exists in the user's Google Drive and return its folder ID."""
+    creds = _load_credentials(db, user)
+    service = build("drive", "v3", credentials=creds, cache_discovery=False)
+
+    if user.google_drive_folder_id:
+        try:
+            meta = (
+                service.files()
+                .get(fileId=user.google_drive_folder_id, fields="id, trashed")
+                .execute()
+            )
+            if meta and not meta.get("trashed"):
+                return user.google_drive_folder_id
+        except Exception:
+            pass
+
+    query = (
+        f"name = '{DRIVE_FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' "
+        "and trashed = false"
+    )
+    found = service.files().list(q=query, fields="files(id, name)", pageSize=1).execute()
+    files = found.get("files", [])
+    if files:
+        folder_id = files[0]["id"]
+    else:
+        created = (
+            service.files()
+            .create(
+                body={
+                    "name": DRIVE_FOLDER_NAME,
+                    "mimeType": "application/vnd.google-apps.folder",
+                },
+                fields="id",
+            )
+            .execute()
+        )
+        folder_id = created["id"]
+
+    user.google_drive_folder_id = folder_id
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return folder_id
+
+
+def upload_invoice_pdf_to_drive(
+    db: Session, user: User, invoice: Invoice, pdf_bytes: bytes
+) -> Invoice:
+    """Upload or update an invoice PDF inside the user's 'RFS Invoices' Google Drive folder."""
+    creds = _load_credentials(db, user)
+    folder_id = ensure_drive_folder(db, user)
+    service = build("drive", "v3", credentials=creds, cache_discovery=False)
+
+    filename = f"{invoice.invoice_number}.pdf"
+    media = MediaIoBaseUpload(BytesIO(pdf_bytes), mimetype="application/pdf", resumable=False)
+
+    uploaded = None
+    if invoice.drive_file_id:
+        try:
+            uploaded = (
+                service.files()
+                .update(
+                    fileId=invoice.drive_file_id,
+                    body={"name": filename},
+                    media_body=media,
+                    fields="id, webViewLink",
+                )
+                .execute()
+            )
+        except Exception:
+            uploaded = None
+
+    if uploaded is None:
+        uploaded = (
+            service.files()
+            .create(
+                body={"name": filename, "parents": [folder_id]},
+                media_body=media,
+                fields="id, webViewLink",
+            )
+            .execute()
+        )
+
+    invoice.drive_file_id = uploaded["id"]
+    invoice.drive_web_view_link = uploaded.get("webViewLink")
+    invoice.drive_synced_at = datetime.now(timezone.utc)
+    db.add(invoice)
+    db.commit()
+    db.refresh(invoice)
+    return invoice
+
+
+def list_drive_invoice_files(db: Session, user: User) -> list[dict]:
+    """List saved invoice files from the user's 'RFS Invoices' Google Drive folder."""
+    creds = _load_credentials(db, user)
+    folder_id = ensure_drive_folder(db, user)
+    service = build("drive", "v3", credentials=creds, cache_discovery=False)
+
+    query = f"'{folder_id}' in parents and trashed = false"
+    result = (
+        service.files()
+        .list(
+            q=query,
+            orderBy="modifiedTime desc",
+            pageSize=100,
+            fields="files(id, name, mimeType, size, modifiedTime, webViewLink)",
+        )
+        .execute()
+    )
+    return result.get("files", [])
+
+
+def download_drive_file(db: Session, user: User, file_id: str) -> tuple[bytes, str, str]:
+    """Download a file from the user's Google Drive by file ID."""
+    creds = _load_credentials(db, user)
+    service = build("drive", "v3", credentials=creds, cache_discovery=False)
+
+    meta = service.files().get(fileId=file_id, fields="id, name, mimeType").execute()
+    request = service.files().get_media(fileId=file_id)
+    buf = BytesIO()
+    downloader = MediaIoBaseDownload(buf, request)
+    done = False
+    while not done:
+        _, done = downloader.next_chunk()
+    return buf.getvalue(), meta.get("name", "invoice.pdf"), meta.get("mimeType", "application/pdf")
+
+
+def disconnect_drive(db: Session, user: User) -> None:
+    """Disconnect Google Drive for this user."""
+    user.google_drive_tokens_enc = None
+    user.google_drive_email = None
+    user.google_drive_folder_id = None
+    db.add(user)
+    db.commit()

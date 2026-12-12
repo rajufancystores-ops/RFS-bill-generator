@@ -1,0 +1,676 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFieldArray, useForm } from 'react-hook-form';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  CheckCircle2,
+  Cloud,
+  Eye,
+  FileSpreadsheet,
+  FileText,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { InvoicePreview } from '../components/InvoicePreview';
+import { useAuth } from '../hooks/useAuth';
+import { driveApi, invoicesApi, productsApi } from '../services/api';
+import type { Product } from '../types';
+import {
+  formatINR,
+  roundMoney,
+  todayIsoDate,
+  toNumber,
+  triggerBlobDownload,
+} from '../utils/format';
+
+interface FormItemRow {
+  product_id: number | null;
+  item_name: string;
+  quantity: string;
+  unit_price: string;
+}
+
+interface InvoiceFormValues {
+  invoice_date: string;
+  receiver_name: string;
+  sender_name: string;
+  freight: string;
+  items: FormItemRow[];
+}
+
+const EMPTY_ROW: FormItemRow = {
+  product_id: null,
+  item_name: '',
+  quantity: '1',
+  unit_price: '0',
+};
+
+export function InvoiceEditorPage() {
+  const { id } = useParams<{ id: string }>();
+  const isEditing = Boolean(id);
+  const navigate = useNavigate();
+  const { user } = useAuth();
+
+  const [savedInvoiceId, setSavedInvoiceId] = useState<number | null>(id ? Number(id) : null);
+  const [invoiceNumber, setInvoiceNumber] = useState<string>('Generating...');
+  const [products, setProducts] = useState<Product[]>([]);
+  const [activeRowPicker, setActiveRowPicker] = useState<number | null>(null);
+  const [pickerQuery, setPickerQuery] = useState('');
+
+  const [loading, setLoading] = useState<boolean>(true);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [exporting, setExporting] = useState<'pdf' | 'excel' | 'drive' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [previewModalOpen, setPreviewModalOpen] = useState(false);
+
+  const {
+    register,
+    control,
+    handleSubmit,
+    reset,
+    watch,
+    setValue,
+    getValues,
+  } = useForm<InvoiceFormValues>({
+    defaultValues: {
+      invoice_date: todayIsoDate(),
+      receiver_name: '',
+      sender_name: 'Raju Fancy Stores',
+      freight: '0',
+      items: [{ ...EMPTY_ROW }],
+    },
+  });
+
+  const { fields, append, remove } = useFieldArray({
+    control,
+    name: 'items',
+  });
+
+  const watched = watch();
+
+  const loadInitialData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const prodRes = await productsApi.list(undefined, true);
+      setProducts(prodRes.items);
+
+      if (id) {
+        const inv = await invoicesApi.get(Number(id));
+        setSavedInvoiceId(inv.id);
+        setInvoiceNumber(inv.invoice_number);
+        reset({
+          invoice_date: inv.invoice_date,
+          receiver_name: inv.receiver_name,
+          sender_name: inv.sender_name,
+          freight: String(inv.freight),
+          items: inv.items.map((it) => ({
+            product_id: it.product_id,
+            item_name: it.item_name,
+            quantity: String(it.quantity),
+            unit_price: String(it.unit_price),
+          })),
+        });
+      } else {
+        setSavedInvoiceId(null);
+        const nextNum = await invoicesApi.nextNumber(todayIsoDate());
+        setInvoiceNumber(nextNum);
+        reset({
+          invoice_date: todayIsoDate(),
+          receiver_name: '',
+          sender_name: 'Raju Fancy Stores',
+          freight: '0',
+          items: [{ ...EMPTY_ROW }],
+        });
+      }
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to load invoice data');
+    } finally {
+      setLoading(false);
+    }
+  }, [id, reset]);
+
+  useEffect(() => {
+    loadInitialData();
+  }, [loadInitialData]);
+
+  const filteredPickerProducts = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter((p) => p.name.toLowerCase().includes(q));
+  }, [products, pickerQuery]);
+
+  const subtotal = useMemo(() => {
+    return (watched.items || []).reduce((sum, row) => {
+      const amt = roundMoney(toNumber(row.quantity) * toNumber(row.unit_price));
+      return roundMoney(sum + amt);
+    }, 0);
+  }, [watched.items]);
+
+  const freightVal = roundMoney(toNumber(watched.freight));
+  const grandTotal = roundMoney(subtotal + freightVal);
+
+  const selectCatalogProduct = (rowIdx: number, product: Product) => {
+    setValue(`items.${rowIdx}.product_id`, product.id, { shouldDirty: true });
+    setValue(`items.${rowIdx}.item_name`, product.name, { shouldDirty: true });
+    setValue(`items.${rowIdx}.unit_price`, String(product.default_price), { shouldDirty: true });
+    setActiveRowPicker(null);
+    setPickerQuery('');
+  };
+
+  const buildPayload = (values: InvoiceFormValues) => {
+    const cleanedItems = values.items.map((row) => ({
+      product_id: row.product_id,
+      item_name: row.item_name.trim(),
+      quantity: toNumber(row.quantity),
+      unit_price: toNumber(row.unit_price),
+    }));
+
+    if (!values.receiver_name.trim()) {
+      throw new Error('Customer name (To) is required.');
+    }
+    if (cleanedItems.length === 0) {
+      throw new Error('Please add at least one product item.');
+    }
+    for (let i = 0; i < cleanedItems.length; i += 1) {
+      const it = cleanedItems[i];
+      if (!it.item_name) throw new Error(`Row ${i + 1}: Item name is required.`);
+      if (it.quantity <= 0) throw new Error(`Row ${i + 1}: Quantity must be greater than 0.`);
+      if (it.unit_price < 0) throw new Error(`Row ${i + 1}: Price cannot be negative.`);
+    }
+    const freight = toNumber(values.freight);
+    if (freight < 0) throw new Error('Freight cannot be negative.');
+
+    return {
+      invoice_date: values.invoice_date,
+      receiver_name: values.receiver_name.trim(),
+      sender_name: values.sender_name.trim() || 'Raju Fancy Stores',
+      freight,
+      items: cleanedItems,
+    };
+  };
+
+  const saveCurrentInvoice = async (values: InvoiceFormValues) => {
+    setError(null);
+    setNotice(null);
+    const payload = buildPayload(values);
+    setSaving(true);
+    try {
+      let saved;
+      if (savedInvoiceId) {
+        saved = await invoicesApi.update(savedInvoiceId, payload);
+        setNotice(
+          `Invoice ${saved.invoice_number} updated in PostgreSQL${
+            saved.drive_file_id ? ' & synced to Google Drive' : ''
+          }.`
+        );
+      } else {
+        saved = await invoicesApi.create(payload);
+        setSavedInvoiceId(saved.id);
+        setInvoiceNumber(saved.invoice_number);
+        setNotice(
+          `Invoice ${saved.invoice_number} saved to PostgreSQL${
+            saved.drive_file_id ? ' & synced to Google Drive' : ''
+          }!`
+        );
+        navigate(`/invoices/${saved.id}/edit`, { replace: true });
+      }
+      return saved;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onSubmit = async (values: InvoiceFormValues) => {
+    try {
+      await saveCurrentInvoice(values);
+    } catch (err: any) {
+      setError(err.response?.data?.detail || err.message || 'Could not save invoice');
+    }
+  };
+
+  const ensureSavedThenExport = async (mode: 'pdf' | 'excel' | 'drive') => {
+    setError(null);
+    setNotice(null);
+    setExporting(mode);
+    try {
+      const values = getValues();
+      const saved = await saveCurrentInvoice(values);
+      if (!saved) return;
+
+      if (mode === 'pdf') {
+        const blob = await invoicesApi.downloadPdf(saved.id);
+        triggerBlobDownload(blob, `${saved.invoice_number}.pdf`);
+      } else if (mode === 'excel') {
+        const blob = await invoicesApi.downloadExcel(saved.id);
+        triggerBlobDownload(blob, `${saved.invoice_number}.xlsx`);
+      } else if (mode === 'drive') {
+        await driveApi.syncInvoice(saved.id);
+        setNotice(`Invoice ${saved.invoice_number}.pdf uploaded to your Google Drive!`);
+      }
+    } catch (err: any) {
+      setError(err.response?.data?.detail || err.message || 'Export failed');
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const handleReset = async () => {
+    setError(null);
+    setNotice(null);
+    if (isEditing) {
+      await loadInitialData();
+      return;
+    }
+    const nextNum = await invoicesApi.nextNumber(todayIsoDate());
+    setInvoiceNumber(nextNum);
+    setSavedInvoiceId(null);
+    reset({
+      invoice_date: todayIsoDate(),
+      receiver_name: '',
+      sender_name: 'Raju Fancy Stores',
+      freight: '0',
+      items: [{ ...EMPTY_ROW }],
+    });
+  };
+
+  if (loading) {
+    return (
+      <div className="flex h-64 items-center justify-center text-sm text-[#6B5F49]">
+        Loading invoice editor...
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header Bar */}
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+          <span className="inline-block rounded-full border border-[#C99E38]/50 bg-[#F9F1DF] px-3 py-0.5 text-xs font-bold text-[#8E6D20]">
+            {invoiceNumber}
+          </span>
+          <h1 className="mt-1 font-serifDisplay text-2xl font-bold text-[#1D1D1D]">
+            {savedInvoiceId ? 'Edit Invoice' : 'Create New Invoice'}
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setPreviewModalOpen(true)}
+            className="rfs-btn-outline"
+          >
+            <Eye className="h-4 w-4" />
+            Preview Invoice
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            disabled={saving || Boolean(exporting)}
+            className="rfs-btn-outline"
+          >
+            <RotateCcw className="h-4 w-4" />
+            Reset Form
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {/* Invoice Form */}
+      <form onSubmit={handleSubmit(onSubmit)} className="rfs-card space-y-6 p-5 sm:p-6">
+        {/* Top Metadata Fields */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5C503C]">
+              Invoice Number
+            </label>
+            <input
+              type="text"
+              readOnly
+              value={invoiceNumber}
+              className="rfs-input cursor-not-allowed bg-[#F5ECD9] font-semibold text-[#5C503C]"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5C503C]">
+              Date *
+            </label>
+            <input
+              type="date"
+              required
+              className="rfs-input"
+              {...register('invoice_date', { required: true })}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5C503C]">
+              To (Customer Name) *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Godugula Ganesh PKd"
+              className="rfs-input"
+              {...register('receiver_name', { required: true })}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5C503C]">
+              From (Sender Name) *
+            </label>
+            <input
+              type="text"
+              required
+              className="rfs-input"
+              {...register('sender_name', { required: true })}
+            />
+          </div>
+        </div>
+
+        {/* Dynamic Product Items Table */}
+        <div>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-serifDisplay text-lg font-bold text-[#1D1D1D]">
+              Product Items ({fields.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => append({ ...EMPTY_ROW })}
+              className="rfs-btn-dark !py-2 !text-xs"
+            >
+              <Plus className="h-4 w-4" />
+              Add Item
+            </button>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-[#DFD2B8]">
+            <table className="w-full min-w-[680px] border-collapse text-sm">
+              <thead className="bg-[#1D1D1D] text-xs uppercase text-white">
+                <tr>
+                  <th className="w-14 px-3 py-3 text-center">S.NO</th>
+                  <th className="px-3 py-3 text-left">Item Name (Search Catalogue or Type Custom)</th>
+                  <th className="w-28 px-3 py-3 text-center">Qnty</th>
+                  <th className="w-32 px-3 py-3 text-center">Price (₹)</th>
+                  <th className="w-36 px-3 py-3 text-center">Amount</th>
+                  <th className="w-16 px-3 py-3 text-center">Remove</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ECE0C8] bg-white">
+                {fields.map((field, index) => {
+                  const row = watched.items?.[index];
+                  const rowAmt = roundMoney(toNumber(row?.quantity) * toNumber(row?.unit_price));
+                  return (
+                    <tr key={field.id} className="align-top">
+                      <td className="px-3 py-3 text-center font-bold text-[#5C503C]">
+                        {index + 1}
+                      </td>
+                      <td className="relative px-3 py-2">
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            required
+                            placeholder="Enter item name or pick from catalogue"
+                            className="rfs-input !py-2"
+                            {...register(`items.${index}.item_name`, {
+                              required: true,
+                              onChange: () => {
+                                setValue(`items.${index}.product_id`, null);
+                              },
+                            })}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveRowPicker(activeRowPicker === index ? null : index);
+                              setPickerQuery('');
+                            }}
+                            title="Search saved products"
+                            className="shrink-0 rounded-xl border border-[#D4C3A1] bg-[#FDF9F0] px-2.5 text-[#5C503C] hover:border-[#C99E38] hover:text-[#1D1D1D]"
+                          >
+                            <Search className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        {activeRowPicker === index && (
+                          <div className="absolute left-3 right-3 top-12 z-30 rounded-xl border border-[#C99E38] bg-[#FDF9F0] p-2 shadow-xl">
+                            <div className="mb-2 flex items-center gap-2">
+                              <input
+                                type="text"
+                                autoFocus
+                                placeholder="Search saved products..."
+                                value={pickerQuery}
+                                onChange={(e) => setPickerQuery(e.target.value)}
+                                className="rfs-input !py-1.5 text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setActiveRowPicker(null)}
+                                className="rounded-lg p-1 text-[#6B5F49] hover:bg-[#EFE6D2]"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
+                            <div className="max-h-44 overflow-y-auto divide-y divide-[#ECE0C8]">
+                              {filteredPickerProducts.length === 0 ? (
+                                <div className="px-3 py-2 text-xs text-[#6B5F49]">
+                                  No matching saved products. Close to enter as a custom item.
+                                </div>
+                              ) : (
+                                filteredPickerProducts.map((prod) => (
+                                  <button
+                                    key={prod.id}
+                                    type="button"
+                                    onClick={() => selectCatalogProduct(index, prod)}
+                                    className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-[#F9F1DF]"
+                                  >
+                                    <span className="font-semibold text-[#1D1D1D]">
+                                      {prod.name}
+                                    </span>
+                                    <span className="font-bold text-[#9D7824]">
+                                      {formatINR(prod.default_price)}
+                                    </span>
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.001"
+                          required
+                          className="rfs-input !py-2 text-center font-semibold"
+                          {...register(`items.${index}.quantity`, { required: true })}
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          required
+                          className="rfs-input !py-2 text-center font-semibold"
+                          {...register(`items.${index}.unit_price`, { required: true })}
+                        />
+                      </td>
+                      <td className="px-3 py-3 text-center font-bold text-[#1D1D1D]">
+                        {formatINR(rowAmt)}
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <button
+                          type="button"
+                          disabled={fields.length <= 1}
+                          onClick={() => remove(index)}
+                          className="rounded-lg p-2 text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-30"
+                          title="Remove item"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => append({ ...EMPTY_ROW })}
+              className="rfs-btn-outline !py-2 !text-xs"
+            >
+              <Plus className="h-4 w-4" />
+              Add Another Row
+            </button>
+          </div>
+        </div>
+
+        {/* Freight & Totals Strip */}
+        <div className="grid grid-cols-1 items-end gap-4 border-t border-[#ECE0C8] pt-5 md:grid-cols-12">
+          <div className="md:col-span-4">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5C503C]">
+              Freight (₹)
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              className="rfs-input font-semibold"
+              {...register('freight')}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-4 md:col-span-8">
+            <div className="rounded-xl border border-[#DFD2B8] bg-[#F9F1DF] px-4 py-2.5 text-center">
+              <div className="text-[11px] font-semibold uppercase text-[#6B5F49]">Subtotal</div>
+              <div className="text-lg font-bold text-[#1D1D1D]">{formatINR(subtotal)}</div>
+            </div>
+            <div className="rounded-xl border border-[#DFD2B8] bg-[#F8EBD2] px-4 py-2.5 text-center">
+              <div className="text-[11px] font-semibold uppercase text-[#6B5F49]">Freight</div>
+              <div className="text-lg font-bold text-[#1D1D1D]">{formatINR(freightVal)}</div>
+            </div>
+            <div className="rounded-xl border border-[#C99E38] bg-[#1D1D1D] px-5 py-2.5 text-center text-white">
+              <div className="text-[11px] font-semibold uppercase text-[#E3C778]">Grand Total</div>
+              <div className="text-xl font-bold">{formatINR(grandTotal, true)}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#ECE0C8] pt-5">
+          <button
+            type="submit"
+            disabled={saving || Boolean(exporting)}
+            className="rfs-btn-gold px-6"
+          >
+            <Save className="h-4 w-4" />
+            {saving ? 'Saving...' : savedInvoiceId ? 'Update Invoice' : 'Save Invoice'}
+          </button>
+
+          <button
+            type="button"
+            disabled={saving || Boolean(exporting)}
+            onClick={() => ensureSavedThenExport('pdf')}
+            className="rfs-btn-dark"
+          >
+            <FileText className="h-4 w-4" />
+            {exporting === 'pdf' ? 'Generating PDF...' : 'Download PDF'}
+          </button>
+
+          <button
+            type="button"
+            disabled={saving || Boolean(exporting)}
+            onClick={() => ensureSavedThenExport('excel')}
+            className="rfs-btn-outline"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            {exporting === 'excel' ? 'Generating Excel...' : 'Export Excel'}
+          </button>
+
+          {user?.google_drive_connected && (
+            <button
+              type="button"
+              disabled={saving || Boolean(exporting)}
+              onClick={() => ensureSavedThenExport('drive')}
+              className="rfs-btn-outline !border-emerald-300 !bg-emerald-50 !text-emerald-800 hover:!bg-emerald-100"
+            >
+              <Cloud className="h-4 w-4" />
+              {exporting === 'drive' ? 'Uploading...' : 'Save to Google Drive'}
+            </button>
+          )}
+        </div>
+      </form>
+
+      {/* Embedded Live Invoice Preview */}
+      <div className="rfs-card space-y-3 p-4 sm:p-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-serifDisplay text-lg font-bold text-[#1D1D1D]">
+              Live Approved Invoice Preview (A4 Landscape)
+            </h2>
+            <p className="text-xs text-[#6B5F49]">
+              Updates immediately as you type. Exported PDF matches this exact template.
+            </p>
+          </div>
+        </div>
+        <InvoicePreview
+          invoiceDate={watched.invoice_date}
+          receiverName={watched.receiver_name}
+          senderName={watched.sender_name}
+          freight={watched.freight}
+          items={watched.items || []}
+        />
+      </div>
+
+      {/* Fullscreen Preview Modal */}
+      {previewModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="max-h-[95vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-[#C99E38] bg-[#F6F1E6] p-4 sm:p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="font-serifDisplay text-xl font-bold text-[#1D1D1D]">
+                Invoice Preview — {invoiceNumber}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPreviewModalOpen(false)}
+                className="rounded-xl border border-[#D4C3A1] bg-white p-2 text-[#1D1D1D] hover:border-[#C99E38]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <InvoicePreview
+              invoiceDate={watched.invoice_date}
+              receiverName={watched.receiver_name}
+              senderName={watched.sender_name}
+              freight={watched.freight}
+              items={watched.items || []}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
