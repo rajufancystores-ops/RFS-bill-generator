@@ -233,8 +233,120 @@ export function InvoiceHistoryPage() {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="rfs-card overflow-hidden">
+      {/* Mobile & Tablet Cards */}
+      <div className="space-y-3 md:hidden">
+        {loading ? (
+          <div className="rfs-card p-6 text-center text-sm text-[#6B5F49]">
+            Loading bills...
+          </div>
+        ) : invoices.length === 0 ? (
+          <div className="rfs-card p-6 text-center text-sm text-[#6B5F49]">
+            No bills found matching your filters.
+          </div>
+        ) : (
+          invoices.map((inv) => (
+            <div key={inv.id} className="rfs-card space-y-3 p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#1D1D1D]">
+                    <span>{inv.invoice_number}</span>
+                    <span className="rounded bg-[#F9F1DF] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#8E6D20]">
+                      {inv.document_type || 'ESTIMATION'}
+                    </span>
+                    {inv.drive_file_id && (
+                      <Cloud className="h-3.5 w-3.5 text-emerald-600" />
+                    )}
+                  </div>
+                  <div className="mt-1 text-sm font-semibold text-[#1D1D1D]">
+                    {inv.receiver_name}
+                  </div>
+                  <div className="text-xs text-[#6B5F49]">
+                    {formatInvoiceDate(inv.invoice_date)} • {inv.item_count} items
+                  </div>
+                </div>
+                <div className="text-right font-bold text-[#1D1D1D]">
+                  {formatINR(inv.grand_total, true)}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5 border-t border-[#ECE0C8] pt-2.5">
+                <button
+                  type="button"
+                  disabled={busyId === inv.id}
+                  onClick={() => handleView(inv.id)}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-[#D4C3A1] bg-white py-2 text-xs font-semibold"
+                >
+                  <Eye className="h-3.5 w-3.5" /> View
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === inv.id}
+                  onClick={() => handlePdf(inv)}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-[#D4C3A1] bg-white py-2 text-xs font-semibold"
+                >
+                  <FileText className="h-3.5 w-3.5" /> PDF
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === inv.id}
+                  onClick={() => handleJpg(inv)}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-[#D4C3A1] bg-white py-2 text-xs font-semibold"
+                >
+                  <ImageIcon className="h-3.5 w-3.5" /> JPG
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === inv.id}
+                  onClick={() => handleExcel(inv)}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-[#D4C3A1] bg-white py-2 text-xs font-semibold"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" /> XLS
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {user?.google_drive_connected && (
+                  <button
+                    type="button"
+                    disabled={busyId === inv.id}
+                    onClick={() => handleDriveSync(inv)}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 py-1.5 text-xs font-semibold text-emerald-700"
+                  >
+                    <Cloud className="h-3.5 w-3.5" /> Drive
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busyId === inv.id}
+                  onClick={() => navigate(`/invoices/${inv.id}/edit`)}
+                  className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#D4C3A1] bg-white py-1.5 text-xs font-semibold"
+                >
+                  <Edit3 className="h-3.5 w-3.5" /> Edit
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === inv.id}
+                  onClick={() => handleDuplicate(inv)}
+                  className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#D4C3A1] bg-white py-1.5 text-xs font-semibold"
+                >
+                  <Copy className="h-3.5 w-3.5" /> Copy
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === inv.id}
+                  onClick={() => setDeleteTarget(inv)}
+                  className="flex items-center justify-center rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="rfs-card hidden overflow-hidden md:block">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-sm">
             <thead className="bg-[#F9F1DF] text-xs uppercase text-[#6B5F49]">

@@ -82,7 +82,7 @@ export function InvoiceEditorPage() {
   } = useForm<InvoiceFormValues>({
     defaultValues: {
       invoice_number: '',
-      document_type: 'INVOICE',
+      document_type: 'ESTIMATION',
       invoice_date: todayIsoDate(),
       receiver_name: '',
       sender_name: 'Raju Fancy Stores',
@@ -111,7 +111,7 @@ export function InvoiceEditorPage() {
         setSavedInvoiceId(inv.id);
         reset({
           invoice_number: inv.invoice_number,
-          document_type: inv.document_type || 'INVOICE',
+          document_type: inv.document_type || 'ESTIMATION',
           invoice_date: inv.invoice_date,
           receiver_name: inv.receiver_name,
           sender_name: inv.sender_name,
@@ -129,7 +129,7 @@ export function InvoiceEditorPage() {
         const nextNum = await invoicesApi.nextNumber(todayIsoDate());
         reset({
           invoice_number: nextNum,
-          document_type: 'INVOICE',
+          document_type: 'ESTIMATION',
           invoice_date: todayIsoDate(),
           receiver_name: '',
           sender_name: 'Raju Fancy Stores',
@@ -301,7 +301,7 @@ export function InvoiceEditorPage() {
     setSavedInvoiceId(null);
     reset({
       invoice_number: nextNum,
-      document_type: 'INVOICE',
+      document_type: 'ESTIMATION',
       invoice_date: todayIsoDate(),
       receiver_name: '',
       sender_name: 'Raju Fancy Stores',
@@ -325,21 +325,21 @@ export function InvoiceEditorPage() {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <span className="inline-block rounded-full border border-[#C99E38]/50 bg-[#F9F1DF] px-3 py-0.5 text-xs font-bold text-[#8E6D20]">
-            {watched.invoice_number || 'New Bill'} • {watched.document_type || 'INVOICE'}
+            {watched.invoice_number || 'New Bill'} • {watched.document_type || 'ESTIMATION'}
           </span>
           <h1 className="mt-1 font-serifDisplay text-2xl font-bold text-[#1D1D1D]">
-            {savedInvoiceId ? 'Edit Bill / Invoice' : 'Create New Bill / Invoice'}
+            {savedInvoiceId ? 'Edit Estimation / Bill' : 'New Estimation / Bill'}
           </h1>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <button
             type="button"
             onClick={() => setPreviewModalOpen(true)}
             className="rfs-btn-outline"
           >
             <Eye className="h-4 w-4" />
-            Preview Invoice
+            Preview
           </button>
           <button
             type="button"
@@ -348,7 +348,7 @@ export function InvoiceEditorPage() {
             className="rfs-btn-outline"
           >
             <RotateCcw className="h-4 w-4" />
-            Reset Form
+            Reset
           </button>
         </div>
       </div>
@@ -461,7 +461,140 @@ export function InvoiceEditorPage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-[#DFD2B8]">
+          {/* Mobile & Tablet Stacked Item Cards */}
+          <div className="space-y-3 md:hidden">
+            {fields.map((field, index) => {
+              const row = watched.items?.[index];
+              const rowAmt = roundMoney(toNumber(row?.quantity) * toNumber(row?.unit_price));
+              return (
+                <div
+                  key={field.id}
+                  className="rounded-xl border border-[#DFD2B8] bg-white p-3.5 shadow-sm"
+                >
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <span className="rounded-full bg-[#1D1D1D] px-2.5 py-0.5 text-xs font-bold text-white">
+                      Item #{index + 1}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm font-bold text-[#9D7824]">{formatINR(rowAmt)}</span>
+                      <button
+                        type="button"
+                        disabled={fields.length <= 1}
+                        onClick={() => remove(index)}
+                        className="rounded-lg border border-red-200 p-1.5 text-red-600 disabled:opacity-30"
+                        title="Remove item"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative mb-2.5">
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        required
+                        placeholder="Item name or pick from catalogue"
+                        className="rfs-input"
+                        {...register(`items.${index}.item_name`, {
+                          required: true,
+                          onChange: () => {
+                            setValue(`items.${index}.product_id`, null);
+                          },
+                        })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveRowPicker(activeRowPicker === index ? null : index);
+                          setPickerQuery('');
+                        }}
+                        title="Search saved products"
+                        className="shrink-0 rounded-xl border border-[#D4C3A1] bg-[#FDF9F0] px-3 text-[#5C503C]"
+                      >
+                        <Search className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    {activeRowPicker === index && (
+                      <div className="mt-1.5 rounded-xl border border-[#C99E38] bg-[#FDF9F0] p-2 shadow-lg">
+                        <div className="mb-2 flex items-center gap-2">
+                          <input
+                            type="text"
+                            autoFocus
+                            placeholder="Search saved products..."
+                            value={pickerQuery}
+                            onChange={(e) => setPickerQuery(e.target.value)}
+                            className="rfs-input !py-1.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setActiveRowPicker(null)}
+                            className="rounded-lg p-1 text-[#6B5F49]"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <div className="max-h-40 divide-y divide-[#ECE0C8] overflow-y-auto">
+                          {filteredPickerProducts.length === 0 ? (
+                            <div className="px-2 py-2 text-xs text-[#6B5F49]">
+                              No matching products. Close to enter a custom item.
+                            </div>
+                          ) : (
+                            filteredPickerProducts.map((prod) => (
+                              <button
+                                key={prod.id}
+                                type="button"
+                                onClick={() => selectCatalogProduct(index, prod)}
+                                className="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs hover:bg-[#F9F1DF]"
+                              >
+                                <span className="font-semibold text-[#1D1D1D]">{prod.name}</span>
+                                <span className="font-bold text-[#9D7824]">
+                                  {formatINR(prod.default_price)}
+                                </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold uppercase text-[#6B5F49]">
+                        Quantity
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0.001"
+                        required
+                        className="rfs-input text-center font-semibold"
+                        {...register(`items.${index}.quantity`, { required: true })}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold uppercase text-[#6B5F49]">
+                        Price (₹)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        required
+                        className="rfs-input text-center font-semibold"
+                        {...register(`items.${index}.unit_price`, { required: true })}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop & Laptop Table */}
+          <div className="hidden overflow-x-auto rounded-xl border border-[#DFD2B8] md:block">
             <table className="w-full min-w-[680px] border-collapse text-sm">
               <thead className="bg-[#1D1D1D] text-xs uppercase text-white">
                 <tr>
@@ -654,21 +787,21 @@ export function InvoiceEditorPage() {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#ECE0C8] pt-5">
+        <div className="grid grid-cols-1 gap-2.5 border-t border-[#ECE0C8] pt-5 sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:gap-3">
           <button
             type="submit"
             disabled={saving || Boolean(exporting)}
-            className="rfs-btn-gold px-6"
+            className="rfs-btn-gold w-full px-6 sm:w-auto"
           >
             <Save className="h-4 w-4" />
-            {saving ? 'Saving...' : savedInvoiceId ? 'Update Invoice' : 'Save Invoice'}
+            {saving ? 'Saving...' : savedInvoiceId ? 'Update Bill' : 'Save Bill'}
           </button>
 
           <button
             type="button"
             disabled={saving || Boolean(exporting)}
             onClick={() => ensureSavedThenExport('pdf')}
-            className="rfs-btn-dark"
+            className="rfs-btn-dark w-full sm:w-auto"
           >
             <FileText className="h-4 w-4" />
             {exporting === 'pdf' ? 'Generating PDF...' : 'Download PDF'}
@@ -678,7 +811,7 @@ export function InvoiceEditorPage() {
             type="button"
             disabled={saving || Boolean(exporting)}
             onClick={() => ensureSavedThenExport('jpg')}
-            className="rfs-btn-outline"
+            className="rfs-btn-outline w-full sm:w-auto"
           >
             <ImageIcon className="h-4 w-4" />
             {exporting === 'jpg' ? 'Generating JPG...' : 'Save as JPG'}
@@ -688,7 +821,7 @@ export function InvoiceEditorPage() {
             type="button"
             disabled={saving || Boolean(exporting)}
             onClick={() => ensureSavedThenExport('excel')}
-            className="rfs-btn-outline"
+            className="rfs-btn-outline w-full sm:w-auto"
           >
             <FileSpreadsheet className="h-4 w-4" />
             {exporting === 'excel' ? 'Generating Excel...' : 'Export Excel'}
@@ -699,7 +832,7 @@ export function InvoiceEditorPage() {
               type="button"
               disabled={saving || Boolean(exporting)}
               onClick={() => ensureSavedThenExport('drive')}
-              className="rfs-btn-outline !border-emerald-300 !bg-emerald-50 !text-emerald-800 hover:!bg-emerald-100"
+              className="rfs-btn-outline w-full !border-emerald-300 !bg-emerald-50 !text-emerald-800 hover:!bg-emerald-100 sm:w-auto"
             >
               <Cloud className="h-4 w-4" />
               {exporting === 'drive' ? 'Uploading...' : 'Save to Google Drive'}

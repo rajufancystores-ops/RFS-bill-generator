@@ -76,7 +76,7 @@ def ensure_initial_data(db: Session) -> None:
         )
         inv = Invoice(
             invoice_number="RFS_INV_2026_0001",
-            document_type="INVOICE",
+            document_type="ESTIMATION",
             invoice_date=date(2026, 12, 10),
             receiver_name="Godugula Ganesh PKd",
             sender_name=DEFAULT_SENDER,

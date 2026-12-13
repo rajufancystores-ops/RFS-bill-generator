@@ -91,30 +91,30 @@ export function DashboardPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-3">
-          <Link to="/invoices/new" className="rfs-btn-gold px-5 py-3 text-base">
+        <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:gap-3">
+          <Link to="/invoices/new" className="rfs-btn-gold w-full px-5 py-3 text-base sm:w-auto">
             <FilePlus2 className="h-5 w-5" />
-            Create New Invoice
+            Create New Estimation
           </Link>
           <Link
             to="/invoices"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/15"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/15 sm:w-auto"
           >
             <History className="h-4 w-4" />
-            Invoice History
+            Bill History
           </Link>
           <Link
             to="/products"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/15"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/15 sm:w-auto"
           >
             <Package className="h-4 w-4" />
-            Manage Products ({summary.total_products})
+            Products ({summary.total_products})
           </Link>
         </div>
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <div className="rfs-card p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-[#7A6B52]">
@@ -179,7 +179,62 @@ export function DashboardPage() {
               View All →
             </Link>
           </div>
-          <div className="overflow-x-auto">
+          {/* Mobile Cards */}
+          <div className="divide-y divide-[#ECE0C8] md:hidden">
+            {summary.recent_invoices.length === 0 ? (
+              <div className="px-4 py-8 text-center text-sm text-[#7A6B52]">
+                No bills yet. Click &ldquo;Create New Estimation&rdquo; to generate your first bill.
+              </div>
+            ) : (
+              summary.recent_invoices.map((inv) => (
+                <div key={inv.id} className="space-y-2 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <Link
+                      to={`/invoices/${inv.id}/edit`}
+                      className="font-bold text-[#1D1D1D] hover:text-[#9D7824]"
+                    >
+                      {inv.invoice_number}
+                    </Link>
+                    <span className="font-bold text-[#1D1D1D]">
+                      {formatINR(inv.grand_total, true)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-[#6B5F49]">
+                    <span>{inv.receiver_name}</span>
+                    <span>{formatInvoiceDate(inv.invoice_date)}</span>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={busyId === inv.id}
+                      onClick={() => handleDownloadPdf(inv.id, inv.invoice_number)}
+                      className="flex-1 rounded-lg border border-[#D4C3A1] bg-white py-1.5 text-xs font-semibold text-[#1D1D1D]"
+                    >
+                      PDF
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === inv.id}
+                      onClick={() => handleDownloadJpg(inv.id, inv.invoice_number)}
+                      className="flex-1 rounded-lg border border-[#D4C3A1] bg-white py-1.5 text-xs font-semibold text-[#1D1D1D]"
+                    >
+                      JPG
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === inv.id}
+                      onClick={() => handleDownloadExcel(inv.id, inv.invoice_number)}
+                      className="flex-1 rounded-lg border border-[#D4C3A1] bg-white py-1.5 text-xs font-semibold text-[#1D1D1D]"
+                    >
+                      Excel
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-left text-sm">
               <thead className="bg-[#F9F1DF] text-xs uppercase text-[#6B5F49]">
                 <tr>

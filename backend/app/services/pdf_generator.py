@@ -293,7 +293,7 @@ def _draw_header_and_strip(
     _draw_labeled_center_text(c, c3_cx, text_y, "From: ", sender_name, max_w=col3_w - 16.0)
 
     # 4. Document Type Title Plaque (e.g., INVOICE, ESTIMATION)
-    base_title = (document_type or "INVOICE").strip() or "INVOICE"
+    base_title = (document_type or "ESTIMATION").strip() or "ESTIMATION"
     title_text = base_title if total_pages == 1 else f"{base_title} ({page_num}/{total_pages})"
 
     title_font_size = 16.5
@@ -463,7 +463,7 @@ def generate_invoice_pdf(invoice_data: dict, page_compression: int = 1) -> bytes
     invoice_date_str = format_invoice_date(invoice_data["invoice_date"])
     receiver_name = str(invoice_data["receiver_name"])
     sender_name = str(invoice_data["sender_name"])
-    document_type = str(invoice_data.get("document_type") or "INVOICE").strip() or "INVOICE"
+    document_type = str(invoice_data.get("document_type") or "ESTIMATION").strip() or "ESTIMATION"
     raw_freight_lbl = str(invoice_data.get("freight_label") or "Freight").strip().rstrip(":") or "Freight"
     freight_label_text = f"{raw_freight_lbl}:"
     total_pages = len(pages)

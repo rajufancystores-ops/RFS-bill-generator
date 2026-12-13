@@ -30,7 +30,7 @@ class Invoice(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     invoice_number: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
-    document_type: Mapped[str] = mapped_column(String(40), nullable=False, default="INVOICE")
+    document_type: Mapped[str] = mapped_column(String(40), nullable=False, default="ESTIMATION")
     invoice_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     receiver_name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     sender_name: Mapped[str] = mapped_column(String(200), nullable=False, default="Raju Fancy Stores")

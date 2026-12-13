@@ -20,7 +20,7 @@ class InvoiceItemInput(BaseModel):
 
 class InvoiceCreate(BaseModel):
     invoice_number: str | None = Field(default=None, max_length=40)
-    document_type: str = Field(default="INVOICE", min_length=1, max_length=40)
+    document_type: str = Field(default="ESTIMATION", min_length=1, max_length=40)
     invoice_date: date
     receiver_name: str = Field(..., min_length=1, max_length=200)
     sender_name: str = Field(default="Raju Fancy Stores", min_length=1, max_length=200)

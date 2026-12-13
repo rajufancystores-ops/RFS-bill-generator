@@ -7,6 +7,10 @@ class LoginRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=200)
 
 
+class PinLoginRequest(BaseModel):
+    pin: str = Field(..., min_length=1, max_length=20)
+
+
 class UserResponse(BaseModel):
     id: int
     username: str

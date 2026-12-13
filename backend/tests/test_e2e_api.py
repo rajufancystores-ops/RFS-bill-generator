@@ -80,11 +80,14 @@ def test_full_end_to_end_workflow(client: TestClient):
     assert me_res.status_code == 200
     assert me_res.json()["username"] == "rfs_admin"
 
-    # 3b. Single-admin auto-login
-    auto_res = client.post("/api/auth/auto-login")
-    assert auto_res.status_code == 200
-    assert auto_res.json()["user"]["username"] == "rfs_admin"
-    assert auto_res.json()["access_token"]
+    # 3b. Single-admin PIN login (reject wrong PIN, accept 2402)
+    bad_pin = client.post("/api/auth/pin-login", json={"pin": "9999"})
+    assert bad_pin.status_code == 401
+
+    pin_res = client.post("/api/auth/pin-login", json={"pin": "2402"})
+    assert pin_res.status_code == 200
+    assert pin_res.json()["user"]["username"] == "rfs_admin"
+    assert pin_res.json()["access_token"]
 
     # 4. Product catalogue CRUD
     prod_list = client.get("/api/products", headers=headers)
@@ -128,6 +131,7 @@ def test_full_end_to_end_workflow(client: TestClient):
     inv = create_res.json()
     inv_id = inv["id"]
     assert inv["invoice_number"] == "RFS_INV_2026_0001"
+    assert inv["document_type"] == "ESTIMATION"
     assert float(inv["subtotal"]) == 1355.0
     assert float(inv["freight"]) == 250.0
     assert float(inv["grand_total"]) == 1605.0

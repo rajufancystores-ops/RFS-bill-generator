@@ -5,7 +5,8 @@ import type { User } from '../types';
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
-  error: string | null;
+  loginWithPin: (pin: string) => Promise<void>;
+  lockApp: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
@@ -14,53 +15,61 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
-  const ensureSession = useCallback(async (showSpinner = true) => {
+  const checkSession = useCallback(async (showSpinner = true) => {
     if (showSpinner) {
       setLoading(true);
     }
-    setError(null);
     const token = localStorage.getItem('rfs_access_token');
-    if (token) {
-      try {
-        const me = await authApi.me();
-        setUser(me);
-        setLoading(false);
-        return;
-      } catch {
-        localStorage.removeItem('rfs_access_token');
-      }
-    }
-
-    try {
-      const res = await authApi.autoLogin();
-      localStorage.setItem('rfs_access_token', res.access_token);
-      setUser(res.user);
-    } catch (err: any) {
+    if (!token) {
       setUser(null);
-      setError(err.response?.data?.detail || 'Unable to connect to RFS backend server.');
+      setLoading(false);
+      return;
+    }
+    try {
+      const me = await authApi.me();
+      setUser(me);
+    } catch {
+      localStorage.removeItem('rfs_access_token');
+      setUser(null);
     } finally {
       setLoading(false);
     }
   }, []);
 
   const refreshUser = useCallback(async () => {
-    await ensureSession(false);
-  }, [ensureSession]);
+    await checkSession(false);
+  }, [checkSession]);
 
   useEffect(() => {
-    ensureSession(true);
+    checkSession(true);
     const handleUnauthorized = () => {
       localStorage.removeItem('rfs_access_token');
-      ensureSession(false);
+      setUser(null);
     };
     window.addEventListener('rfs:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('rfs:unauthorized', handleUnauthorized);
-  }, [ensureSession]);
+  }, [checkSession]);
+
+  const loginWithPin = async (pin: string) => {
+    const res = await authApi.pinLogin(pin);
+    localStorage.setItem('rfs_access_token', res.access_token);
+    setUser(res.user);
+  };
+
+  const lockApp = async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      // ignore network failure while locking
+    } finally {
+      localStorage.removeItem('rfs_access_token');
+      setUser(null);
+    }
+  };
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, loginWithPin, lockApp, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

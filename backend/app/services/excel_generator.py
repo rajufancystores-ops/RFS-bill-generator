@@ -91,7 +91,7 @@ def generate_invoice_excel(invoice_data: dict) -> bytes:
     # Row 5: Document Type Banner (e.g. INVOICE, ESTIMATION)
     ws.row_dimensions[5].height = 26
     ws.merge_cells("A5:E5")
-    ws["A5"] = str(invoice_data.get("document_type") or "INVOICE").strip() or "INVOICE"
+    ws["A5"] = str(invoice_data.get("document_type") or "ESTIMATION").strip() or "ESTIMATION"
     ws["A5"].font = Font(name="Georgia", size=14, bold=True, color="FFFFFF")
     ws["A5"].alignment = center_align
     for col in range(1, 6):

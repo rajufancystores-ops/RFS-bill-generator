@@ -232,7 +232,7 @@ def generate_invoice_jpg(invoice_data: dict) -> bytes:
     invoice_date_str = format_invoice_date(invoice_data["invoice_date"])
     receiver_name = str(invoice_data["receiver_name"])
     sender_name = str(invoice_data["sender_name"])
-    document_type = str(invoice_data.get("document_type") or "INVOICE").strip() or "INVOICE"
+    document_type = str(invoice_data.get("document_type") or "ESTIMATION").strip() or "ESTIMATION"
     raw_freight_lbl = str(invoice_data.get("freight_label") or "Freight").strip().rstrip(":") or "Freight"
     freight_label_text = f"{raw_freight_lbl}:"
 

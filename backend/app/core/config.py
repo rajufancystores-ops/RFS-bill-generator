@@ -36,6 +36,7 @@ class Settings:
         self.backend_url: str = os.getenv("BACKEND_URL", "http://localhost:8000")
         self.admin_username: str = os.getenv("ADMIN_USERNAME", "admin").strip() or "admin"
         self.admin_password: str = os.getenv("ADMIN_PASSWORD", "")
+        self.admin_pin: str = os.getenv("ADMIN_PIN", "2402").strip() or "2402"
 
         self.google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "").strip()
         self.google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()

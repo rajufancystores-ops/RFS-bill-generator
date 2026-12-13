@@ -20,7 +20,7 @@ interface InvoicePreviewProps {
 }
 
 export function InvoicePreview({
-  documentType = 'INVOICE',
+  documentType = 'ESTIMATION',
   invoiceDate,
   receiverName,
   senderName,
@@ -28,7 +28,7 @@ export function InvoicePreview({
   freight,
   items,
 }: InvoicePreviewProps) {
-  const displayType = (documentType || 'INVOICE').trim() || 'INVOICE';
+  const displayType = (documentType || 'ESTIMATION').trim() || 'ESTIMATION';
   const displayFreightLabel = `${(freightLabel || 'Freight').trim().replace(/:+$/, '') || 'Freight'}:`;
   const normalizedItems = items.map((it, idx) => {
     const qty = toNumber(it.quantity);
