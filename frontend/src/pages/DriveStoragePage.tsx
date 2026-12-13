@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -25,6 +25,7 @@ export function DriveStoragePage() {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const initializedRef = useRef(false);
 
   const loadDrive = useCallback(async () => {
     setLoading(true);
@@ -46,6 +47,9 @@ export function DriveStoragePage() {
   }, []);
 
   useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+
     const connectedParam = searchParams.get('connected');
     const errorParam = searchParams.get('error');
     if (connectedParam === '1') {
