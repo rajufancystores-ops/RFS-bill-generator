@@ -16,8 +16,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const ensureSession = useCallback(async () => {
-    setLoading(true);
+  const ensureSession = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setLoading(true);
+    }
     setError(null);
     const token = localStorage.getItem('rfs_access_token');
     if (token) {
@@ -43,18 +45,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshUser = useCallback(async () => {
+    await ensureSession(false);
+  }, [ensureSession]);
+
   useEffect(() => {
-    ensureSession();
+    ensureSession(true);
     const handleUnauthorized = () => {
       localStorage.removeItem('rfs_access_token');
-      ensureSession();
+      ensureSession(false);
     };
     window.addEventListener('rfs:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('rfs:unauthorized', handleUnauthorized);
   }, [ensureSession]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, refreshUser: ensureSession }}>
+    <AuthContext.Provider value={{ user, loading, error, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -15,7 +15,7 @@ import type { DriveFileEntry, DriveStatus } from '../types';
 import { triggerBlobDownload } from '../utils/format';
 
 export function DriveStoragePage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { refreshUser } = useAuth();
 
   const [status, setStatus] = useState<DriveStatus | null>(null);
@@ -46,14 +46,18 @@ export function DriveStoragePage() {
   }, []);
 
   useEffect(() => {
-    if (searchParams.get('connected') === '1') {
+    const connectedParam = searchParams.get('connected');
+    const errorParam = searchParams.get('error');
+    if (connectedParam === '1') {
       setNotice('Google Drive connected! New and updated bills will now sync automatically.');
+      setSearchParams({}, { replace: true });
       refreshUser();
-    } else if (searchParams.get('error')) {
-      setError(`Google Drive connection error: ${searchParams.get('error')}`);
+    } else if (errorParam) {
+      setError(`Google Drive connection error: ${errorParam}`);
+      setSearchParams({}, { replace: true });
     }
     loadDrive();
-  }, [loadDrive, searchParams, refreshUser]);
+  }, [loadDrive, searchParams, setSearchParams, refreshUser]);
 
   const handleConnect = async () => {
     setBusy(true);
