@@ -119,3 +119,20 @@ def test_excel_generation_with_all_nine_items():
     assert ws["E19"].value == "=E17+E18"
     # Verify logo image embedded
     assert len(ws._images) == 1
+
+
+def test_custom_type_and_freight_label_in_pdf_and_excel():
+    invoice = _build_sample_invoice(2)
+    invoice["invoice_number"] = "EST-2026-099"
+    invoice["document_type"] = "ESTIMATION"
+    invoice["freight_label"] = "Packing & Transport"
+
+    pdf_bytes = generate_invoice_pdf(invoice, page_compression=0)
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert b"EST-2026-099" in pdf_bytes
+
+    xlsx_bytes = generate_invoice_excel(invoice)
+    wb = load_workbook(BytesIO(xlsx_bytes), data_only=False)
+    ws = wb["Invoice"]
+    assert ws["A5"].value == "ESTIMATION"
+    assert ws["D11"].value == "Packing & Transport:"

@@ -76,10 +76,12 @@ def ensure_initial_data(db: Session) -> None:
         )
         inv = Invoice(
             invoice_number="RFS_INV_2026_0001",
+            document_type="INVOICE",
             invoice_date=date(2026, 12, 10),
             receiver_name="Godugula Ganesh PKd",
             sender_name=DEFAULT_SENDER,
             subtotal=calc.subtotal,
+            freight_label="Freight",
             freight=calc.freight,
             grand_total=calc.grand_total,
         )

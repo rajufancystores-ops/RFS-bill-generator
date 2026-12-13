@@ -256,6 +256,11 @@ export function InvoiceHistoryPage() {
                     <td className="px-4 py-3 font-bold text-[#1D1D1D]">
                       <div className="flex items-center gap-1.5">
                         <span>{inv.invoice_number}</span>
+                        {inv.document_type && inv.document_type !== 'INVOICE' && (
+                          <span className="rounded bg-[#F9F1DF] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#8E6D20]">
+                            {inv.document_type}
+                          </span>
+                        )}
                         {inv.drive_file_id && (
                           <span title="Saved in Google Drive">
                             <Cloud className="h-3.5 w-3.5 text-emerald-600" />
@@ -425,9 +430,11 @@ export function InvoiceHistoryPage() {
               </div>
             </div>
             <InvoicePreview
+              documentType={viewInvoice.document_type}
               invoiceDate={viewInvoice.invoice_date}
               receiverName={viewInvoice.receiver_name}
               senderName={viewInvoice.sender_name}
+              freightLabel={viewInvoice.freight_label}
               freight={viewInvoice.freight}
               items={viewInvoice.items}
             />

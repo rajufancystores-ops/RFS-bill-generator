@@ -1,6 +1,7 @@
 from datetime import date, datetime, timezone
 import json
 import logging
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import desc, func, or_, select
@@ -28,14 +29,21 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/invoices", tags=["Invoices"])
 
 
+def _safe_filename(invoice_number: str, ext: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|]+', "_", invoice_number).strip() or "RFS_Invoice"
+    return f"{cleaned}.{ext}"
+
+
 def _invoice_to_dict(invoice: Invoice) -> dict:
     return {
         "id": invoice.id,
         "invoice_number": invoice.invoice_number,
+        "document_type": invoice.document_type,
         "invoice_date": invoice.invoice_date,
         "receiver_name": invoice.receiver_name,
         "sender_name": invoice.sender_name,
         "subtotal": invoice.subtotal,
+        "freight_label": invoice.freight_label,
         "freight": invoice.freight,
         "grand_total": invoice.grand_total,
         "items": [
@@ -110,15 +118,27 @@ def create_invoice(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
 
+    custom_num = payload.invoice_number
+    if custom_num:
+        existing = db.scalar(select(Invoice).where(Invoice.invoice_number == custom_num))
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Invoice number '{custom_num}' already exists. Please use a unique number.",
+            )
+
     last_err: Exception | None = None
-    for _ in range(5):
-        inv_number = generate_next_invoice_number(db, payload.invoice_date)
+    attempts = 1 if custom_num else 5
+    for _ in range(attempts):
+        inv_number = custom_num or generate_next_invoice_number(db, payload.invoice_date)
         invoice = Invoice(
             invoice_number=inv_number,
+            document_type=payload.document_type,
             invoice_date=payload.invoice_date,
             receiver_name=payload.receiver_name,
             sender_name=payload.sender_name,
             subtotal=calc.subtotal,
+            freight_label=payload.freight_label,
             freight=calc.freight,
             grand_total=calc.grand_total,
         )
@@ -143,6 +163,11 @@ def create_invoice(
         except IntegrityError as exc:
             db.rollback()
             last_err = exc
+            if custom_num:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Invoice number '{custom_num}' already exists.",
+                )
 
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,
@@ -170,6 +195,7 @@ def list_invoices(
             or_(
                 Invoice.invoice_number.ilike(term),
                 Invoice.receiver_name.ilike(term),
+                Invoice.document_type.ilike(term),
             )
         )
     if date_from is not None:
@@ -193,10 +219,12 @@ def list_invoices(
         InvoiceSummaryResponse(
             id=inv.id,
             invoice_number=inv.invoice_number,
+            document_type=inv.document_type,
             invoice_date=inv.invoice_date,
             receiver_name=inv.receiver_name,
             sender_name=inv.sender_name,
             subtotal=inv.subtotal,
+            freight_label=inv.freight_label,
             freight=inv.freight,
             grand_total=inv.grand_total,
             item_count=len(inv.items),
@@ -242,6 +270,20 @@ def update_invoice(
     if not invoice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
+    if payload.invoice_number and payload.invoice_number != invoice.invoice_number:
+        dup = db.scalar(
+            select(Invoice).where(
+                Invoice.invoice_number == payload.invoice_number,
+                Invoice.id != invoice_id,
+            )
+        )
+        if dup:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Invoice number '{payload.invoice_number}' already exists. Please use a unique number.",
+            )
+        invoice.invoice_number = payload.invoice_number
+
     try:
         calc = calculate_invoice_totals(
             [item.model_dump() for item in payload.items],
@@ -250,10 +292,12 @@ def update_invoice(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
 
+    invoice.document_type = payload.document_type
     invoice.invoice_date = payload.invoice_date
     invoice.receiver_name = payload.receiver_name
     invoice.sender_name = payload.sender_name
     invoice.subtotal = calc.subtotal
+    invoice.freight_label = payload.freight_label
     invoice.freight = calc.freight
     invoice.grand_total = calc.grand_total
 
@@ -298,10 +342,12 @@ def duplicate_invoice(
     inv_number = generate_next_invoice_number(db, today)
     dup = Invoice(
         invoice_number=inv_number,
+        document_type=source.document_type,
         invoice_date=today,
         receiver_name=source.receiver_name,
         sender_name=source.sender_name,
         subtotal=source.subtotal,
+        freight_label=source.freight_label,
         freight=source.freight,
         grand_total=source.grand_total,
     )
@@ -353,7 +399,7 @@ def download_invoice_pdf(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
     pdf_bytes = generate_invoice_pdf(_invoice_to_dict(invoice))
-    filename = f"{invoice.invoice_number}.pdf"
+    filename = _safe_filename(invoice.invoice_number, "pdf")
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -376,7 +422,7 @@ def download_invoice_excel(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
     xlsx_bytes = generate_invoice_excel(_invoice_to_dict(invoice))
-    filename = f"{invoice.invoice_number}.xlsx"
+    filename = _safe_filename(invoice.invoice_number, "xlsx")
     return Response(
         content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -28,10 +28,12 @@ export interface InvoiceItem {
 export interface Invoice {
   id: number;
   invoice_number: string;
+  document_type: string;
   invoice_date: string;
   receiver_name: string;
   sender_name: string;
   subtotal: string | number;
+  freight_label: string;
   freight: string | number;
   grand_total: string | number;
   drive_file_id: string | null;
@@ -45,10 +47,12 @@ export interface Invoice {
 export interface InvoiceSummary {
   id: number;
   invoice_number: string;
+  document_type: string;
   invoice_date: string;
   receiver_name: string;
   sender_name: string;
   subtotal: string | number;
+  freight_label: string;
   freight: string | number;
   grand_total: string | number;
   item_count: number;

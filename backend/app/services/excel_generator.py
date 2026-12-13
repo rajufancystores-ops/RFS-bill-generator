@@ -88,10 +88,10 @@ def generate_invoice_excel(invoice_data: dict) -> bytes:
         c.alignment = center_align
         c.font = Font(name="Calibri", size=10.5, bold=True, color="171717")
 
-    # Row 5: INVOICE Banner
+    # Row 5: Document Type Banner (e.g. INVOICE, ESTIMATION)
     ws.row_dimensions[5].height = 26
     ws.merge_cells("A5:E5")
-    ws["A5"] = "INVOICE"
+    ws["A5"] = str(invoice_data.get("document_type") or "INVOICE").strip() or "INVOICE"
     ws["A5"].font = Font(name="Georgia", size=14, bold=True, color="FFFFFF")
     ws["A5"].alignment = center_align
     for col in range(1, 6):
@@ -158,14 +158,15 @@ def generate_invoice_excel(invoice_data: dict) -> bytes:
         c.alignment = center_align
         c.font = Font(name="Calibri", size=11, bold=True, color="171717")
 
-    # Freight Row
+    # Freight / Extra Charge Row
     freight_row = subtotal_row + 1
     ws.row_dimensions[freight_row].height = 22
     for col in range(1, 4):
         c = ws.cell(row=freight_row, column=col, value="")
         c.fill = ivory_fill
         c.border = cell_border
-    c_fr_lbl = ws.cell(row=freight_row, column=4, value="Freight:")
+    raw_freight_lbl = str(invoice_data.get("freight_label") or "Freight").strip().rstrip(":") or "Freight"
+    c_fr_lbl = ws.cell(row=freight_row, column=4, value=f"{raw_freight_lbl}:")
     c_fr_val = ws.cell(row=freight_row, column=5, value=float(invoice_data["freight"]))
     c_fr_val.number_format = inr_format
     for c in (c_fr_lbl, c_fr_val):

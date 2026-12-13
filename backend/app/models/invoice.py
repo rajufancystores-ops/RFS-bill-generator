@@ -30,10 +30,12 @@ class Invoice(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     invoice_number: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    document_type: Mapped[str] = mapped_column(String(40), nullable=False, default="INVOICE")
     invoice_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     receiver_name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     sender_name: Mapped[str] = mapped_column(String(200), nullable=False, default="Raju Fancy Stores")
     subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    freight_label: Mapped[str] = mapped_column(String(60), nullable=False, default="Freight")
     freight: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     grand_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 

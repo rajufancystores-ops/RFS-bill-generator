@@ -192,10 +192,11 @@ def _draw_header_and_strip(
     invoice_date_str: str,
     receiver_name: str,
     sender_name: str,
+    document_type: str,
     page_num: int,
     total_pages: int,
 ) -> float:
-    """Draw RFS logo, branding, Date/To/From strip, and INVOICE plaque. Returns table top Y."""
+    """Draw RFS logo, branding, Date/To/From strip, and title plaque. Returns table top Y."""
     # 1. RFS Crown Logo on Left
     if LOGO_PATH.exists():
         logo_h = 72.0
@@ -291,8 +292,17 @@ def _draw_header_and_strip(
     c3_cx = strip_x + col1_w + col2_w + col3_w / 2
     _draw_labeled_center_text(c, c3_cx, text_y, "From: ", sender_name, max_w=col3_w - 16.0)
 
-    # 4. INVOICE Title Plaque
-    plaque_w = 210.0
+    # 4. Document Type Title Plaque (e.g., INVOICE, ESTIMATION)
+    base_title = (document_type or "INVOICE").strip() or "INVOICE"
+    title_text = base_title if total_pages == 1 else f"{base_title} ({page_num}/{total_pages})"
+
+    title_font_size = 16.5
+    text_w = pdfmetrics.stringWidth(title_text, "PlayfairBold", title_font_size)
+    plaque_w = max(210.0, min(320.0, text_w + 46.0))
+    while text_w > plaque_w - 28.0 and title_font_size > 9.5:
+        title_font_size -= 0.5
+        text_w = pdfmetrics.stringWidth(title_text, "PlayfairBold", title_font_size)
+
     plaque_h = 26.0
     plaque_x = (width - plaque_w) / 2
     plaque_y = strip_y - 34.0
@@ -311,9 +321,8 @@ def _draw_header_and_strip(
     c.restoreState()
 
     c.setFillColor(COLOR_WHITE)
-    c.setFont("PlayfairBold", 16.5)
-    title_text = "INVOICE" if total_pages == 1 else f"INVOICE ({page_num}/{total_pages})"
-    c.drawCentredString(width / 2, plaque_y + 7.2, title_text)
+    c.setFont("PlayfairBold", title_font_size)
+    c.drawCentredString(width / 2, plaque_y + (plaque_h - title_font_size * 0.72) / 2 + 1.0, title_text)
 
     return plaque_y - 10.0
 
@@ -454,6 +463,9 @@ def generate_invoice_pdf(invoice_data: dict, page_compression: int = 1) -> bytes
     invoice_date_str = format_invoice_date(invoice_data["invoice_date"])
     receiver_name = str(invoice_data["receiver_name"])
     sender_name = str(invoice_data["sender_name"])
+    document_type = str(invoice_data.get("document_type") or "INVOICE").strip() or "INVOICE"
+    raw_freight_lbl = str(invoice_data.get("freight_label") or "Freight").strip().rstrip(":") or "Freight"
+    freight_label_text = f"{raw_freight_lbl}:"
     total_pages = len(pages)
 
     for page_idx, page_rows in enumerate(pages, start=1):
@@ -466,6 +478,7 @@ def generate_invoice_pdf(invoice_data: dict, page_compression: int = 1) -> bytes
             invoice_date_str,
             receiver_name,
             sender_name,
+            document_type,
             page_idx,
             total_pages,
         )
@@ -592,8 +605,12 @@ def generate_invoice_pdf(invoice_data: dict, page_compression: int = 1) -> bytes
             c.rect(col_edges[4], freight_bot_y, col_widths[4], freight_h, stroke=1, fill=0)
 
             c.setFillColor(COLOR_INK)
+            lbl_font = 11.0
+            while lbl_font > 7.5 and pdfmetrics.stringWidth(freight_label_text, "NotoSansBold", lbl_font) > (col_widths[3] - 10.0):
+                lbl_font -= 0.5
+            c.setFont("NotoSansBold", lbl_font)
+            c.drawCentredString((col_edges[3] + col_edges[4]) / 2, freight_bot_y + 7.5, freight_label_text)
             c.setFont("NotoSansBold", 11.0)
-            c.drawCentredString((col_edges[3] + col_edges[4]) / 2, freight_bot_y + 7.5, "Freight:")
             c.drawCentredString(
                 (col_edges[4] + col_edges[5]) / 2,
                 freight_bot_y + 7.5,

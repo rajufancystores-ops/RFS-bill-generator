@@ -87,9 +87,12 @@ export const productsApi = {
 };
 
 export interface InvoicePayload {
+  invoice_number?: string;
+  document_type: string;
   invoice_date: string;
   receiver_name: string;
   sender_name: string;
+  freight_label: string;
   freight: number;
   items: {
     product_id: number | null;

@@ -19,15 +19,26 @@ class InvoiceItemInput(BaseModel):
 
 
 class InvoiceCreate(BaseModel):
+    invoice_number: str | None = Field(default=None, max_length=40)
+    document_type: str = Field(default="INVOICE", min_length=1, max_length=40)
     invoice_date: date
     receiver_name: str = Field(..., min_length=1, max_length=200)
     sender_name: str = Field(default="Raju Fancy Stores", min_length=1, max_length=200)
+    freight_label: str = Field(default="Freight", min_length=1, max_length=60)
     freight: Decimal = Field(default=Decimal("0.00"), ge=0)
     items: list[InvoiceItemInput] = Field(..., min_length=1)
 
-    @field_validator("receiver_name", "sender_name")
+    @field_validator("invoice_number")
     @classmethod
-    def strip_parties(cls, v: str) -> str:
+    def normalize_invoice_number(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+    @field_validator("receiver_name", "sender_name", "document_type", "freight_label")
+    @classmethod
+    def strip_required_strings(cls, v: str) -> str:
         cleaned = v.strip()
         if not cleaned:
             raise ValueError("Field cannot be blank")
@@ -53,10 +64,12 @@ class InvoiceItemResponse(BaseModel):
 class InvoiceResponse(BaseModel):
     id: int
     invoice_number: str
+    document_type: str
     invoice_date: date
     receiver_name: str
     sender_name: str
     subtotal: Decimal
+    freight_label: str
     freight: Decimal
     grand_total: Decimal
     drive_file_id: str | None = None
@@ -72,10 +85,12 @@ class InvoiceResponse(BaseModel):
 class InvoiceSummaryResponse(BaseModel):
     id: int
     invoice_number: str
+    document_type: str
     invoice_date: date
     receiver_name: str
     sender_name: str
     subtotal: Decimal
+    freight_label: str
     freight: Decimal
     grand_total: Decimal
     item_count: int

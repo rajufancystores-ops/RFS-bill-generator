@@ -205,3 +205,84 @@ def test_full_end_to_end_workflow(client: TestClient):
     assert del_res.status_code == 200
     assert client.get(f"/api/invoices/{dup_id}", headers=headers).status_code == 404
     assert client.get("/api/invoices", headers=headers).json()["total"] == 1
+
+    # 11. Custom invoice number, custom document_type (ESTIMATION), and custom freight_label
+    custom_res = client.post(
+        "/api/invoices",
+        headers=headers,
+        json={
+            "invoice_number": "RFS-EST-9001",
+            "document_type": "ESTIMATION",
+            "invoice_date": "2026-12-13",
+            "receiver_name": "Kiran Hardware",
+            "sender_name": "Raju Fancy Stores",
+            "freight_label": "Transport",
+            "freight": 150,
+            "items": [
+                {
+                    "product_id": None,
+                    "item_name": "Door Hinges",
+                    "quantity": 10,
+                    "unit_price": 50,
+                }
+            ],
+        },
+    )
+    assert custom_res.status_code == 201
+    custom_inv = custom_res.json()
+    assert custom_inv["invoice_number"] == "RFS-EST-9001"
+    assert custom_inv["document_type"] == "ESTIMATION"
+    assert custom_inv["freight_label"] == "Transport"
+    assert float(custom_inv["grand_total"]) == 650.0
+
+    # Duplicate custom invoice number should be rejected with 409
+    conflict_res = client.post(
+        "/api/invoices",
+        headers=headers,
+        json={
+            "invoice_number": "RFS-EST-9001",
+            "document_type": "ESTIMATION",
+            "invoice_date": "2026-12-13",
+            "receiver_name": "Another Store",
+            "sender_name": "Raju Fancy Stores",
+            "freight_label": "Packing",
+            "freight": 0,
+            "items": [
+                {
+                    "product_id": None,
+                    "item_name": "Locks",
+                    "quantity": 1,
+                    "unit_price": 100,
+                }
+            ],
+        },
+    )
+    assert conflict_res.status_code == 409
+
+    # Editing custom invoice number & labels updates existing invoice
+    upd_custom = client.put(
+        f"/api/invoices/{custom_inv['id']}",
+        headers=headers,
+        json={
+            "invoice_number": "RFS-EST-9001-REV",
+            "document_type": "QUOTATION",
+            "invoice_date": "2026-12-13",
+            "receiver_name": "Kiran Hardware",
+            "sender_name": "Raju Fancy Stores",
+            "freight_label": "Hamali",
+            "freight": 200,
+            "items": [
+                {
+                    "product_id": None,
+                    "item_name": "Door Hinges",
+                    "quantity": 10,
+                    "unit_price": 50,
+                }
+            ],
+        },
+    )
+    assert upd_custom.status_code == 200
+    assert upd_custom.json()["invoice_number"] == "RFS-EST-9001-REV"
+    assert upd_custom.json()["document_type"] == "QUOTATION"
+    assert upd_custom.json()["freight_label"] == "Hamali"
+    assert float(upd_custom.json()["grand_total"]) == 700.0

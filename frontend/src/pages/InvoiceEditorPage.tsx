@@ -34,9 +34,12 @@ interface FormItemRow {
 }
 
 interface InvoiceFormValues {
+  invoice_number: string;
+  document_type: string;
   invoice_date: string;
   receiver_name: string;
   sender_name: string;
+  freight_label: string;
   freight: string;
   items: FormItemRow[];
 }
@@ -55,10 +58,10 @@ export function InvoiceEditorPage() {
   const { user } = useAuth();
 
   const [savedInvoiceId, setSavedInvoiceId] = useState<number | null>(id ? Number(id) : null);
-  const [invoiceNumber, setInvoiceNumber] = useState<string>('Generating...');
   const [products, setProducts] = useState<Product[]>([]);
   const [activeRowPicker, setActiveRowPicker] = useState<number | null>(null);
   const [pickerQuery, setPickerQuery] = useState('');
+  const [rowsToAdd, setRowsToAdd] = useState<string>('1');
 
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
@@ -77,9 +80,12 @@ export function InvoiceEditorPage() {
     getValues,
   } = useForm<InvoiceFormValues>({
     defaultValues: {
+      invoice_number: '',
+      document_type: 'INVOICE',
       invoice_date: todayIsoDate(),
       receiver_name: '',
       sender_name: 'Raju Fancy Stores',
+      freight_label: 'Freight',
       freight: '0',
       items: [{ ...EMPTY_ROW }],
     },
@@ -102,11 +108,13 @@ export function InvoiceEditorPage() {
       if (id) {
         const inv = await invoicesApi.get(Number(id));
         setSavedInvoiceId(inv.id);
-        setInvoiceNumber(inv.invoice_number);
         reset({
+          invoice_number: inv.invoice_number,
+          document_type: inv.document_type || 'INVOICE',
           invoice_date: inv.invoice_date,
           receiver_name: inv.receiver_name,
           sender_name: inv.sender_name,
+          freight_label: inv.freight_label || 'Freight',
           freight: String(inv.freight),
           items: inv.items.map((it) => ({
             product_id: it.product_id,
@@ -118,11 +126,13 @@ export function InvoiceEditorPage() {
       } else {
         setSavedInvoiceId(null);
         const nextNum = await invoicesApi.nextNumber(todayIsoDate());
-        setInvoiceNumber(nextNum);
         reset({
+          invoice_number: nextNum,
+          document_type: 'INVOICE',
           invoice_date: todayIsoDate(),
           receiver_name: '',
           sender_name: 'Raju Fancy Stores',
+          freight_label: 'Freight',
           freight: '0',
           items: [{ ...EMPTY_ROW }],
         });
@@ -154,6 +164,13 @@ export function InvoiceEditorPage() {
   const freightVal = roundMoney(toNumber(watched.freight));
   const grandTotal = roundMoney(subtotal + freightVal);
 
+  const handleBulkAddRows = () => {
+    const parsed = Math.floor(Number(rowsToAdd));
+    const count = Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 200) : 1;
+    const batch = Array.from({ length: count }, () => ({ ...EMPTY_ROW }));
+    append(batch);
+  };
+
   const selectCatalogProduct = (rowIdx: number, product: Product) => {
     setValue(`items.${rowIdx}.product_id`, product.id, { shouldDirty: true });
     setValue(`items.${rowIdx}.item_name`, product.name, { shouldDirty: true });
@@ -170,6 +187,12 @@ export function InvoiceEditorPage() {
       unit_price: toNumber(row.unit_price),
     }));
 
+    if (!values.invoice_number.trim()) {
+      throw new Error('Invoice number is required.');
+    }
+    if (!values.document_type.trim()) {
+      throw new Error('Document Type is required (e.g. INVOICE or ESTIMATION).');
+    }
     if (!values.receiver_name.trim()) {
       throw new Error('Customer name (To) is required.');
     }
@@ -183,12 +206,15 @@ export function InvoiceEditorPage() {
       if (it.unit_price < 0) throw new Error(`Row ${i + 1}: Price cannot be negative.`);
     }
     const freight = toNumber(values.freight);
-    if (freight < 0) throw new Error('Freight cannot be negative.');
+    if (freight < 0) throw new Error('Charge amount cannot be negative.');
 
     return {
+      invoice_number: values.invoice_number.trim(),
+      document_type: values.document_type.trim(),
       invoice_date: values.invoice_date,
       receiver_name: values.receiver_name.trim(),
       sender_name: values.sender_name.trim() || 'Raju Fancy Stores',
+      freight_label: values.freight_label.trim() || 'Freight',
       freight,
       items: cleanedItems,
     };
@@ -203,17 +229,18 @@ export function InvoiceEditorPage() {
       let saved;
       if (savedInvoiceId) {
         saved = await invoicesApi.update(savedInvoiceId, payload);
+        setValue('invoice_number', saved.invoice_number);
         setNotice(
-          `Invoice ${saved.invoice_number} updated in PostgreSQL${
+          `${saved.document_type} ${saved.invoice_number} updated in PostgreSQL${
             saved.drive_file_id ? ' & synced to Google Drive' : ''
           }.`
         );
       } else {
         saved = await invoicesApi.create(payload);
         setSavedInvoiceId(saved.id);
-        setInvoiceNumber(saved.invoice_number);
+        setValue('invoice_number', saved.invoice_number);
         setNotice(
-          `Invoice ${saved.invoice_number} saved to PostgreSQL${
+          `${saved.document_type} ${saved.invoice_number} saved to PostgreSQL${
             saved.drive_file_id ? ' & synced to Google Drive' : ''
           }!`
         );
@@ -250,7 +277,7 @@ export function InvoiceEditorPage() {
         triggerBlobDownload(blob, `${saved.invoice_number}.xlsx`);
       } else if (mode === 'drive') {
         await driveApi.syncInvoice(saved.id);
-        setNotice(`Invoice ${saved.invoice_number}.pdf uploaded to your Google Drive!`);
+        setNotice(`${saved.invoice_number}.pdf uploaded to your Google Drive!`);
       }
     } catch (err: any) {
       setError(err.response?.data?.detail || err.message || 'Export failed');
@@ -267,12 +294,14 @@ export function InvoiceEditorPage() {
       return;
     }
     const nextNum = await invoicesApi.nextNumber(todayIsoDate());
-    setInvoiceNumber(nextNum);
     setSavedInvoiceId(null);
     reset({
+      invoice_number: nextNum,
+      document_type: 'INVOICE',
       invoice_date: todayIsoDate(),
       receiver_name: '',
       sender_name: 'Raju Fancy Stores',
+      freight_label: 'Freight',
       freight: '0',
       items: [{ ...EMPTY_ROW }],
     });
@@ -292,10 +321,10 @@ export function InvoiceEditorPage() {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <span className="inline-block rounded-full border border-[#C99E38]/50 bg-[#F9F1DF] px-3 py-0.5 text-xs font-bold text-[#8E6D20]">
-            {invoiceNumber}
+            {watched.invoice_number || 'New Bill'} • {watched.document_type || 'INVOICE'}
           </span>
           <h1 className="mt-1 font-serifDisplay text-2xl font-bold text-[#1D1D1D]">
-            {savedInvoiceId ? 'Edit Invoice' : 'Create New Invoice'}
+            {savedInvoiceId ? 'Edit Bill / Invoice' : 'Create New Bill / Invoice'}
           </h1>
         </div>
 
@@ -335,16 +364,30 @@ export function InvoiceEditorPage() {
       {/* Invoice Form */}
       <form onSubmit={handleSubmit(onSubmit)} className="rfs-card space-y-6 p-5 sm:p-6">
         {/* Top Metadata Fields */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div>
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5C503C]">
-              Invoice Number
+              Invoice Number *
             </label>
             <input
               type="text"
-              readOnly
-              value={invoiceNumber}
-              className="rfs-input cursor-not-allowed bg-[#F5ECD9] font-semibold text-[#5C503C]"
+              required
+              placeholder="e.g. RFS_INV_2026_0001"
+              className="rfs-input font-semibold"
+              {...register('invoice_number', { required: true })}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5C503C]">
+              Type *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="INVOICE / ESTIMATION"
+              className="rfs-input font-semibold"
+              {...register('document_type', { required: true })}
             />
           </div>
 
@@ -388,18 +431,30 @@ export function InvoiceEditorPage() {
 
         {/* Dynamic Product Items Table */}
         <div>
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-serifDisplay text-lg font-bold text-[#1D1D1D]">
               Product Items ({fields.length})
             </h2>
-            <button
-              type="button"
-              onClick={() => append({ ...EMPTY_ROW })}
-              className="rfs-btn-dark !py-2 !text-xs"
-            >
-              <Plus className="h-4 w-4" />
-              Add Item
-            </button>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={1}
+                max={200}
+                value={rowsToAdd}
+                onChange={(e) => setRowsToAdd(e.target.value)}
+                aria-label="Number of rows to add"
+                className="rfs-input !w-20 !py-1.5 text-center text-sm font-semibold"
+              />
+              <button
+                type="button"
+                onClick={handleBulkAddRows}
+                className="rfs-btn-dark !py-2 !text-xs"
+              >
+                <Plus className="h-4 w-4" />
+                Add {Math.max(1, Math.min(200, Math.floor(Number(rowsToAdd) || 1)))}{' '}
+                {Math.floor(Number(rowsToAdd) || 1) === 1 ? 'Item' : 'Items'}
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-[#DFD2B8]">
@@ -469,7 +524,7 @@ export function InvoiceEditorPage() {
                                 <X className="h-4 w-4" />
                               </button>
                             </div>
-                            <div className="max-h-44 overflow-y-auto divide-y divide-[#ECE0C8]">
+                            <div className="max-h-44 divide-y divide-[#ECE0C8] overflow-y-auto">
                               {filteredPickerProducts.length === 0 ? (
                                 <div className="px-3 py-2 text-xs text-[#6B5F49]">
                                   No matching saved products. Close to enter as a custom item.
@@ -536,23 +591,36 @@ export function InvoiceEditorPage() {
             </table>
           </div>
 
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => append({ ...EMPTY_ROW })}
               className="rfs-btn-outline !py-2 !text-xs"
             >
               <Plus className="h-4 w-4" />
-              Add Another Row
+              Add 1 Row
             </button>
           </div>
         </div>
 
-        {/* Freight & Totals Strip */}
+        {/* Custom Charge Label + Amount & Totals Strip */}
         <div className="grid grid-cols-1 items-end gap-4 border-t border-[#ECE0C8] pt-5 md:grid-cols-12">
-          <div className="md:col-span-4">
+          <div className="md:col-span-3">
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5C503C]">
-              Freight (₹)
+              Extra Charge Label *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Freight, Packing, Transport"
+              className="rfs-input font-semibold"
+              {...register('freight_label', { required: true })}
+            />
+          </div>
+
+          <div className="md:col-span-3">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5C503C]">
+              Charge Amount (₹)
             </label>
             <input
               type="number"
@@ -563,13 +631,15 @@ export function InvoiceEditorPage() {
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-4 md:col-span-8">
+          <div className="flex flex-wrap items-center justify-end gap-4 md:col-span-6">
             <div className="rounded-xl border border-[#DFD2B8] bg-[#F9F1DF] px-4 py-2.5 text-center">
               <div className="text-[11px] font-semibold uppercase text-[#6B5F49]">Subtotal</div>
               <div className="text-lg font-bold text-[#1D1D1D]">{formatINR(subtotal)}</div>
             </div>
             <div className="rounded-xl border border-[#DFD2B8] bg-[#F8EBD2] px-4 py-2.5 text-center">
-              <div className="text-[11px] font-semibold uppercase text-[#6B5F49]">Freight</div>
+              <div className="text-[11px] font-semibold uppercase text-[#6B5F49]">
+                {(watched.freight_label || 'Freight').replace(/:+$/, '')}
+              </div>
               <div className="text-lg font-bold text-[#1D1D1D]">{formatINR(freightVal)}</div>
             </div>
             <div className="rounded-xl border border-[#C99E38] bg-[#1D1D1D] px-5 py-2.5 text-center text-white">
@@ -637,9 +707,11 @@ export function InvoiceEditorPage() {
           </div>
         </div>
         <InvoicePreview
+          documentType={watched.document_type}
           invoiceDate={watched.invoice_date}
           receiverName={watched.receiver_name}
           senderName={watched.sender_name}
+          freightLabel={watched.freight_label}
           freight={watched.freight}
           items={watched.items || []}
         />
@@ -651,7 +723,7 @@ export function InvoiceEditorPage() {
           <div className="max-h-[95vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-[#C99E38] bg-[#F6F1E6] p-4 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="font-serifDisplay text-xl font-bold text-[#1D1D1D]">
-                Invoice Preview — {invoiceNumber}
+                {watched.document_type || 'INVOICE'} Preview — {watched.invoice_number}
               </h3>
               <button
                 type="button"
@@ -662,9 +734,11 @@ export function InvoiceEditorPage() {
               </button>
             </div>
             <InvoicePreview
+              documentType={watched.document_type}
               invoiceDate={watched.invoice_date}
               receiverName={watched.receiver_name}
               senderName={watched.sender_name}
+              freightLabel={watched.freight_label}
               freight={watched.freight}
               items={watched.items || []}
             />

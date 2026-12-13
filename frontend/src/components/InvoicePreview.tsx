@@ -10,20 +10,26 @@ export interface PreviewItem {
 }
 
 interface InvoicePreviewProps {
+  documentType?: string;
   invoiceDate: string;
   receiverName: string;
   senderName: string;
+  freightLabel?: string;
   freight: number | string;
   items: PreviewItem[];
 }
 
 export function InvoicePreview({
+  documentType = 'INVOICE',
   invoiceDate,
   receiverName,
   senderName,
+  freightLabel = 'Freight',
   freight,
   items,
 }: InvoicePreviewProps) {
+  const displayType = (documentType || 'INVOICE').trim() || 'INVOICE';
+  const displayFreightLabel = `${(freightLabel || 'Freight').trim().replace(/:+$/, '') || 'Freight'}:`;
   const normalizedItems = items.map((it, idx) => {
     const qty = toNumber(it.quantity);
     const price = toNumber(it.unit_price);
@@ -135,7 +141,7 @@ export function InvoicePreview({
               </div>
               <div className="rounded-xl border-[1.5px] border-[#C99E38] bg-[#1D1D1D] px-10 py-1 text-center shadow-sm">
                 <span className="font-serifDisplay text-[18px] font-bold tracking-[0.12em] text-white">
-                  INVOICE
+                  {displayType}
                 </span>
               </div>
               <div className="flex flex-col items-start gap-1">
@@ -193,11 +199,11 @@ export function InvoicePreview({
                     </tr>
                   ))}
 
-                  {/* FREIGHT ROW - strictly under Price & Amount columns */}
+                  {/* FREIGHT / CUSTOM CHARGE ROW - strictly under Price & Amount columns */}
                   <tr className="border-t border-[#C4B18D]">
                     <td colSpan={3} className="border-r border-[#C4B18D]" />
-                    <td className="border-r border-[#C4B18D] bg-[#F8EBD2] py-1.5 font-bold text-[#171717]">
-                      Freight:
+                    <td className="border-r border-[#C4B18D] bg-[#F8EBD2] px-1 py-1.5 font-bold text-[#171717]">
+                      {displayFreightLabel}
                     </td>
                     <td className="bg-[#F8EBD2] py-1.5 font-bold text-[#171717]">
                       {formatINR(freightVal)}
