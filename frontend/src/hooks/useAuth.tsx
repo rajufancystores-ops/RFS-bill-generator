@@ -17,10 +17,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const checkSession = useCallback(async (showSpinner = true) => {
+    // Clear any legacy persistent token so opening the link in a new tab/session always prompts for PIN
+    localStorage.removeItem('rfs_access_token');
     if (showSpinner) {
       setLoading(true);
     }
-    const token = localStorage.getItem('rfs_access_token');
+    const token = sessionStorage.getItem('rfs_access_token');
     if (!token) {
       setUser(null);
       setLoading(false);
@@ -30,7 +32,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const me = await authApi.me();
       setUser(me);
     } catch {
-      localStorage.removeItem('rfs_access_token');
+      sessionStorage.removeItem('rfs_access_token');
       setUser(null);
     } finally {
       setLoading(false);
@@ -44,7 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     checkSession(true);
     const handleUnauthorized = () => {
-      localStorage.removeItem('rfs_access_token');
+      sessionStorage.removeItem('rfs_access_token');
       setUser(null);
     };
     window.addEventListener('rfs:unauthorized', handleUnauthorized);
@@ -53,7 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loginWithPin = async (pin: string) => {
     const res = await authApi.pinLogin(pin);
-    localStorage.setItem('rfs_access_token', res.access_token);
+    sessionStorage.setItem('rfs_access_token', res.access_token);
     setUser(res.user);
   };
 
@@ -63,6 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore network failure while locking
     } finally {
+      sessionStorage.removeItem('rfs_access_token');
       localStorage.removeItem('rfs_access_token');
       setUser(null);
     }

@@ -17,7 +17,7 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('rfs_access_token');
+  const token = sessionStorage.getItem('rfs_access_token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -27,8 +27,8 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && !String(error.config?.url || '').includes('/api/auth/login')) {
-      localStorage.removeItem('rfs_access_token');
+    if (error.response?.status === 401 && !String(error.config?.url || '').includes('/api/auth/')) {
+      sessionStorage.removeItem('rfs_access_token');
       window.dispatchEvent(new Event('rfs:unauthorized'));
     }
     return Promise.reject(error);
