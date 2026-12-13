@@ -142,6 +142,10 @@ export const invoicesApi = {
     const { data } = await api.get<Blob>(`/api/invoices/${id}/pdf`, { responseType: 'blob' });
     return data;
   },
+  downloadJpg: async (id: number) => {
+    const { data } = await api.get<Blob>(`/api/invoices/${id}/jpg`, { responseType: 'blob' });
+    return data;
+  },
   downloadExcel: async (id: number) => {
     const { data } = await api.get<Blob>(`/api/invoices/${id}/excel`, { responseType: 'blob' });
     return data;

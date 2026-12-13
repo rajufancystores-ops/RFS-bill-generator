@@ -9,6 +9,7 @@ import {
   FilePlus2,
   FileSpreadsheet,
   FileText,
+  Image as ImageIcon,
   Search,
   Trash2,
   X,
@@ -83,6 +84,16 @@ export function InvoiceHistoryPage() {
     try {
       const blob = await invoicesApi.downloadPdf(inv.id);
       triggerBlobDownload(blob, `${inv.invoice_number}.pdf`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleJpg = async (inv: InvoiceSummary) => {
+    setBusyId(inv.id);
+    try {
+      const blob = await invoicesApi.downloadJpg(inv.id);
+      triggerBlobDownload(blob, `${inv.invoice_number}.jpg`);
     } finally {
       setBusyId(null);
     }
@@ -308,6 +319,15 @@ export function InvoiceHistoryPage() {
                         <button
                           type="button"
                           disabled={busyId === inv.id}
+                          onClick={() => handleJpg(inv)}
+                          title="Save as JPG"
+                          className="rounded-lg border border-[#D4C3A1] bg-white p-1.5 hover:border-[#C99E38]"
+                        >
+                          <ImageIcon className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === inv.id}
                           onClick={() => handleExcel(inv)}
                           title="Export Excel"
                           className="rounded-lg border border-[#D4C3A1] bg-white p-1.5 hover:border-[#C99E38]"
@@ -407,6 +427,18 @@ export function InvoiceHistoryPage() {
                 >
                   <FileText className="h-4 w-4" />
                   PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    invoicesApi
+                      .downloadJpg(viewInvoice.id)
+                      .then((b) => triggerBlobDownload(b, `${viewInvoice.invoice_number}.jpg`))
+                  }
+                  className="rfs-btn-outline !py-2 !text-xs"
+                >
+                  <ImageIcon className="h-4 w-4" />
+                  JPG
                 </button>
                 <button
                   type="button"

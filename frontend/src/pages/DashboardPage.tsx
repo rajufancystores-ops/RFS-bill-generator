@@ -39,6 +39,16 @@ export function DashboardPage() {
     }
   };
 
+  const handleDownloadJpg = async (id: number, invoiceNumber: string) => {
+    setBusyId(id);
+    try {
+      const blob = await invoicesApi.downloadJpg(id);
+      triggerBlobDownload(blob, `${invoiceNumber}.jpg`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleDownloadExcel = async (id: number, invoiceNumber: string) => {
     setBusyId(id);
     try {
@@ -223,6 +233,14 @@ export function DashboardPage() {
                             className="rounded-lg border border-[#D4C3A1] bg-white px-2.5 py-1 text-xs font-semibold text-[#1D1D1D] hover:border-[#C99E38]"
                           >
                             PDF
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === inv.id}
+                            onClick={() => handleDownloadJpg(inv.id, inv.invoice_number)}
+                            className="rounded-lg border border-[#D4C3A1] bg-white px-2.5 py-1 text-xs font-semibold text-[#1D1D1D] hover:border-[#C99E38]"
+                          >
+                            JPG
                           </button>
                           <button
                             type="button"

@@ -7,6 +7,7 @@ import {
   Eye,
   FileSpreadsheet,
   FileText,
+  Image as ImageIcon,
   Plus,
   RotateCcw,
   Save,
@@ -65,7 +66,7 @@ export function InvoiceEditorPage() {
 
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
-  const [exporting, setExporting] = useState<'pdf' | 'excel' | 'drive' | null>(null);
+  const [exporting, setExporting] = useState<'pdf' | 'jpg' | 'excel' | 'drive' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
@@ -260,7 +261,7 @@ export function InvoiceEditorPage() {
     }
   };
 
-  const ensureSavedThenExport = async (mode: 'pdf' | 'excel' | 'drive') => {
+  const ensureSavedThenExport = async (mode: 'pdf' | 'jpg' | 'excel' | 'drive') => {
     setError(null);
     setNotice(null);
     setExporting(mode);
@@ -272,12 +273,15 @@ export function InvoiceEditorPage() {
       if (mode === 'pdf') {
         const blob = await invoicesApi.downloadPdf(saved.id);
         triggerBlobDownload(blob, `${saved.invoice_number}.pdf`);
+      } else if (mode === 'jpg') {
+        const blob = await invoicesApi.downloadJpg(saved.id);
+        triggerBlobDownload(blob, `${saved.invoice_number}.jpg`);
       } else if (mode === 'excel') {
         const blob = await invoicesApi.downloadExcel(saved.id);
         triggerBlobDownload(blob, `${saved.invoice_number}.xlsx`);
       } else if (mode === 'drive') {
         await driveApi.syncInvoice(saved.id);
-        setNotice(`${saved.invoice_number}.pdf uploaded to your Google Drive!`);
+        setNotice(`${saved.invoice_number}.pdf and .jpg uploaded to your Google Drive!`);
       }
     } catch (err: any) {
       setError(err.response?.data?.detail || err.message || 'Export failed');
@@ -668,6 +672,16 @@ export function InvoiceEditorPage() {
           >
             <FileText className="h-4 w-4" />
             {exporting === 'pdf' ? 'Generating PDF...' : 'Download PDF'}
+          </button>
+
+          <button
+            type="button"
+            disabled={saving || Boolean(exporting)}
+            onClick={() => ensureSavedThenExport('jpg')}
+            className="rfs-btn-outline"
+          >
+            <ImageIcon className="h-4 w-4" />
+            {exporting === 'jpg' ? 'Generating JPG...' : 'Save as JPG'}
           </button>
 
           <button

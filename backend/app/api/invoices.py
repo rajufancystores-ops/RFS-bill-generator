@@ -23,6 +23,7 @@ from app.services.excel_generator import generate_invoice_excel
 from app.services.google_drive import upload_invoice_pdf_to_drive
 from app.services.invoice_calc import calculate_invoice_totals
 from app.services.invoice_number import generate_next_invoice_number
+from app.services.jpg_generator import generate_invoice_jpg
 from app.services.pdf_generator import generate_invoice_pdf
 
 logger = logging.getLogger(__name__)
@@ -64,8 +65,10 @@ def _try_sync_drive(db: Session, user: User, invoice: Invoice) -> None:
     if not user.google_drive_tokens_enc:
         return
     try:
-        pdf_bytes = generate_invoice_pdf(_invoice_to_dict(invoice))
-        upload_invoice_pdf_to_drive(db, user, invoice, pdf_bytes)
+        data = _invoice_to_dict(invoice)
+        pdf_bytes = generate_invoice_pdf(data)
+        jpg_bytes = generate_invoice_jpg(data)
+        upload_invoice_pdf_to_drive(db, user, invoice, pdf_bytes, jpg_bytes)
     except Exception as exc:
         logger.warning("Google Drive auto-sync skipped for %s: %s", invoice.invoice_number, exc)
 
@@ -403,6 +406,29 @@ def download_invoice_pdf(
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/{invoice_id}/jpg")
+def download_invoice_jpg(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> Response:
+    invoice = db.scalar(
+        select(Invoice)
+        .options(selectinload(Invoice.items))
+        .where(Invoice.id == invoice_id)
+    )
+    if not invoice:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+
+    jpg_bytes = generate_invoice_jpg(_invoice_to_dict(invoice))
+    filename = _safe_filename(invoice.invoice_number, "jpg")
+    return Response(
+        content=jpg_bytes,
+        media_type="image/jpeg",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

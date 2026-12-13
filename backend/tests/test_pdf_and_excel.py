@@ -5,11 +5,13 @@ import re
 import zlib
 
 from openpyxl import load_workbook
+from PIL import Image
 import pytest
 
 from app.database.seed import ORIGINAL_EXCEL_ITEMS
 from app.services.excel_generator import generate_invoice_excel
 from app.services.invoice_calc import calculate_invoice_totals
+from app.services.jpg_generator import PAGE_H, PAGE_W, generate_invoice_jpg
 from app.services.pdf_generator import generate_invoice_pdf
 
 
@@ -136,3 +138,20 @@ def test_custom_type_and_freight_label_in_pdf_and_excel():
     ws = wb["Invoice"]
     assert ws["A5"].value == "ESTIMATION"
     assert ws["D11"].value == "Packing & Transport:"
+
+
+@pytest.mark.parametrize("count,expect_multipage", [(1, False), (9, False), (25, True)])
+def test_jpg_generation_single_and_multipage(count: int, expect_multipage: bool):
+    invoice = _build_sample_invoice(count)
+    invoice["document_type"] = "ESTIMATION" if count == 9 else "INVOICE"
+    invoice["freight_label"] = "Transport" if count == 9 else "Freight"
+    jpg_bytes = generate_invoice_jpg(invoice)
+
+    assert jpg_bytes.startswith(b"\xff\xd8\xff")
+    img = Image.open(BytesIO(jpg_bytes))
+    assert img.format == "JPEG"
+    assert img.width == PAGE_W
+    if expect_multipage:
+        assert img.height > PAGE_H
+    else:
+        assert img.height == PAGE_H

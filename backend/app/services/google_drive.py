@@ -198,24 +198,31 @@ def ensure_drive_folder(db: Session, user: User) -> str:
     return folder_id
 
 
-def upload_invoice_pdf_to_drive(
-    db: Session, user: User, invoice: Invoice, pdf_bytes: bytes
-) -> Invoice:
-    """Upload or update an invoice PDF inside the user's 'RFS Invoices' Google Drive folder."""
-    creds = _load_credentials(db, user)
-    folder_id = ensure_drive_folder(db, user)
-    service = build("drive", "v3", credentials=creds, cache_discovery=False)
+def _upsert_drive_file(
+    service,
+    folder_id: str,
+    filename: str,
+    mime_type: str,
+    file_bytes: bytes,
+    existing_file_id: str | None = None,
+) -> dict:
+    media = MediaIoBaseUpload(BytesIO(file_bytes), mimetype=mime_type, resumable=False)
+    target_id = existing_file_id
 
-    filename = f"{invoice.invoice_number}.pdf"
-    media = MediaIoBaseUpload(BytesIO(pdf_bytes), mimetype="application/pdf", resumable=False)
+    if not target_id:
+        safe_name = filename.replace("'", "\\'")
+        query = f"name = '{safe_name}' and '{folder_id}' in parents and trashed = false"
+        found = service.files().list(q=query, fields="files(id)", pageSize=1).execute()
+        files = found.get("files", [])
+        if files:
+            target_id = files[0]["id"]
 
-    uploaded = None
-    if invoice.drive_file_id:
+    if target_id:
         try:
-            uploaded = (
+            return (
                 service.files()
                 .update(
-                    fileId=invoice.drive_file_id,
+                    fileId=target_id,
                     body={"name": filename},
                     media_body=media,
                     fields="id, webViewLink",
@@ -223,17 +230,43 @@ def upload_invoice_pdf_to_drive(
                 .execute()
             )
         except Exception:
-            uploaded = None
+            pass
 
-    if uploaded is None:
-        uploaded = (
-            service.files()
-            .create(
-                body={"name": filename, "parents": [folder_id]},
-                media_body=media,
-                fields="id, webViewLink",
-            )
-            .execute()
+    return (
+        service.files()
+        .create(
+            body={"name": filename, "parents": [folder_id]},
+            media_body=media,
+            fields="id, webViewLink",
+        )
+        .execute()
+    )
+
+
+def upload_invoice_pdf_to_drive(
+    db: Session, user: User, invoice: Invoice, pdf_bytes: bytes, jpg_bytes: bytes | None = None
+) -> Invoice:
+    """Upload or update an invoice PDF (and optional JPG) inside 'RFS Invoices' Drive folder."""
+    creds = _load_credentials(db, user)
+    folder_id = ensure_drive_folder(db, user)
+    service = build("drive", "v3", credentials=creds, cache_discovery=False)
+
+    uploaded = _upsert_drive_file(
+        service=service,
+        folder_id=folder_id,
+        filename=f"{invoice.invoice_number}.pdf",
+        mime_type="application/pdf",
+        file_bytes=pdf_bytes,
+        existing_file_id=invoice.drive_file_id,
+    )
+
+    if jpg_bytes is not None:
+        _upsert_drive_file(
+            service=service,
+            folder_id=folder_id,
+            filename=f"{invoice.invoice_number}.jpg",
+            mime_type="image/jpeg",
+            file_bytes=jpg_bytes,
         )
 
     invoice.drive_file_id = uploaded["id"]

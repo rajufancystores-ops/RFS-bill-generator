@@ -142,12 +142,18 @@ def test_full_end_to_end_workflow(client: TestClient):
     fetched_inv = client.get(f"/api/invoices/{inv_id}", headers=headers).json()
     assert float(fetched_inv["items"][0]["unit_price"]) == 115.5
 
-    # 6. Download PDF & Excel
+    # 6. Download PDF, JPG & Excel
     pdf_res = client.get(f"/api/invoices/{inv_id}/pdf", headers=headers)
     assert pdf_res.status_code == 200
     assert pdf_res.headers["content-type"] == "application/pdf"
     assert "RFS_INV_2026_0001.pdf" in pdf_res.headers["content-disposition"]
     assert pdf_res.content.startswith(b"%PDF-")
+
+    jpg_res = client.get(f"/api/invoices/{inv_id}/jpg", headers=headers)
+    assert jpg_res.status_code == 200
+    assert jpg_res.headers["content-type"] == "image/jpeg"
+    assert "RFS_INV_2026_0001.jpg" in jpg_res.headers["content-disposition"]
+    assert jpg_res.content.startswith(b"\xff\xd8\xff")
 
     xl_res = client.get(f"/api/invoices/{inv_id}/excel", headers=headers)
     assert xl_res.status_code == 200

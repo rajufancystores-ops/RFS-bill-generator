@@ -28,6 +28,7 @@ from app.services.google_drive import (
     upload_invoice_pdf_to_drive,
     verify_oauth_state,
 )
+from app.services.jpg_generator import generate_invoice_jpg
 from app.services.pdf_generator import generate_invoice_pdf
 
 router = APIRouter(prefix="/api/drive", tags=["Google Drive"])
@@ -112,9 +113,11 @@ def sync_invoice_to_drive(
     if not invoice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
-    pdf_bytes = generate_invoice_pdf(_invoice_to_dict(invoice))
+    inv_dict = _invoice_to_dict(invoice)
+    pdf_bytes = generate_invoice_pdf(inv_dict)
+    jpg_bytes = generate_invoice_jpg(inv_dict)
     try:
-        updated = upload_invoice_pdf_to_drive(db, current_user, invoice, pdf_bytes)
+        updated = upload_invoice_pdf_to_drive(db, current_user, invoice, pdf_bytes, jpg_bytes)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
