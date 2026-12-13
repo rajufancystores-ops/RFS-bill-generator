@@ -52,10 +52,7 @@ export function InvoicePreview({
 
   return (
     <div className="w-full overflow-x-auto">
-      <div
-        className="relative mx-auto min-w-[740px] max-w-[960px] overflow-hidden bg-[#FDF9F0] p-3.5 text-[#171717] shadow-md select-none"
-        style={{ aspectRatio: '297 / 210' }}
-      >
+      <div className="relative mx-auto flex min-h-[678px] min-w-[740px] max-w-[960px] select-none flex-col overflow-hidden bg-[#FDF9F0] p-3.5 text-[#171717] shadow-md">
         {/* Top-Right diagonal black & gold ribbon */}
         <div
           className="pointer-events-none absolute right-0 top-0 z-10 h-20 w-20 overflow-hidden"
@@ -75,8 +72,8 @@ export function InvoicePreview({
         </div>
 
         {/* Outer charcoal & inner gold frame */}
-        <div className="relative flex h-full flex-col justify-between border border-[#1D1D1D] p-[3px]">
-          <div className="flex h-full flex-col justify-between border-[1.5px] border-[#C99E38] px-5 pb-3 pt-3">
+        <div className="relative flex flex-1 flex-col justify-between border border-[#1D1D1D] p-[3px]">
+          <div className="flex flex-1 flex-col justify-between border-[1.5px] border-[#C99E38] px-5 pb-3 pt-3">
             {/* HEADER */}
             <div className="flex items-center">
               <div className="flex w-[22%] items-center justify-center border-r border-[#1D1D1D] pr-3">
@@ -151,7 +148,7 @@ export function InvoicePreview({
             </div>
 
             {/* PRODUCT TABLE + WATERMARK + FREIGHT/TOTAL */}
-            <div className="relative flex-1 overflow-hidden rounded-t-md border border-[#C4B18D] bg-[#FDF9F0]">
+            <div className="relative flex-1 rounded-t-md border border-[#C4B18D] bg-[#FDF9F0]">
               {/* Center RFS Watermark behind table text */}
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                 <img

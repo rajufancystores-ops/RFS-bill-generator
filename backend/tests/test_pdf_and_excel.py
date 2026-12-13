@@ -73,7 +73,7 @@ def _extract_decompressed_streams(pdf_bytes: bytes) -> str:
     return "\n".join(chunks)
 
 
-@pytest.mark.parametrize("count,min_pages", [(1, 1), (7, 1), (9, 1), (20, 2), (50, 3)])
+@pytest.mark.parametrize("count,min_pages", [(1, 1), (7, 1), (9, 1), (15, 2), (20, 2), (35, 3), (50, 3)])
 def test_pdf_generation_across_item_counts(count: int, min_pages: int):
     invoice = _build_sample_invoice(count)
     pdf_bytes = generate_invoice_pdf(invoice, page_compression=0)
@@ -140,8 +140,8 @@ def test_custom_type_and_freight_label_in_pdf_and_excel():
     assert ws["D11"].value == "Packing & Transport:"
 
 
-@pytest.mark.parametrize("count,expect_multipage", [(1, False), (9, False), (25, True)])
-def test_jpg_generation_single_and_multipage(count: int, expect_multipage: bool):
+@pytest.mark.parametrize("count,expect_tall", [(1, False), (9, False), (15, True), (35, True)])
+def test_jpg_generation_dynamic_height(count: int, expect_tall: bool):
     invoice = _build_sample_invoice(count)
     invoice["document_type"] = "ESTIMATION" if count == 9 else "INVOICE"
     invoice["freight_label"] = "Transport" if count == 9 else "Freight"
@@ -151,7 +151,7 @@ def test_jpg_generation_single_and_multipage(count: int, expect_multipage: bool)
     img = Image.open(BytesIO(jpg_bytes))
     assert img.format == "JPEG"
     assert img.width == PAGE_W
-    if expect_multipage:
+    if expect_tall:
         assert img.height > PAGE_H
     else:
         assert img.height == PAGE_H
