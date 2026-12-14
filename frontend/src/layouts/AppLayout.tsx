@@ -4,6 +4,7 @@ import {
   Cloud,
   FilePlus2,
   History,
+  KeyRound,
   LayoutDashboard,
   Lock,
   Menu,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import rfsLogo from '../assets/rfs-logo.png';
+import { ChangePinModal } from '../components/ChangePinModal';
 import { useAuth } from '../hooks/useAuth';
 
 const NAV_ITEMS = [
@@ -24,6 +26,7 @@ const NAV_ITEMS = [
 export function AppLayout() {
   const { user, lockApp } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between bg-[#1D1D1D] text-white">
@@ -82,17 +85,30 @@ export function AppLayout() {
             </span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setMobileOpen(false);
-            lockApp();
-          }}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-xs font-semibold text-stone-200 transition hover:border-[#C99E38]/60 hover:bg-white/10"
-        >
-          <Lock className="h-3.5 w-3.5" />
-          Lock App
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setPinModalOpen(true);
+            }}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 px-2.5 py-2 text-xs font-semibold text-stone-200 transition hover:border-[#C99E38]/60 hover:bg-white/10"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            Change PIN
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              lockApp();
+            }}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 px-2.5 py-2 text-xs font-semibold text-stone-200 transition hover:border-[#C99E38]/60 hover:bg-white/10"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            Lock App
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -157,6 +173,14 @@ export function AppLayout() {
             </NavLink>
             <button
               type="button"
+              onClick={() => setPinModalOpen(true)}
+              title="Change PIN"
+              className="inline-flex items-center justify-center rounded-xl border border-[#D4C3A1] bg-white p-2 text-[#1D1D1D] hover:border-[#C99E38] lg:hidden"
+            >
+              <KeyRound className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
               onClick={lockApp}
               title="Lock App"
               className="inline-flex items-center justify-center rounded-xl border border-[#D4C3A1] bg-white p-2 text-[#1D1D1D] hover:border-[#C99E38] lg:hidden"
@@ -175,6 +199,8 @@ export function AppLayout() {
           <Outlet />
         </main>
       </div>
+
+      <ChangePinModal open={pinModalOpen} onClose={() => setPinModalOpen(false)} />
     </div>
   );
 }

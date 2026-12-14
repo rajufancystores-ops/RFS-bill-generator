@@ -89,6 +89,30 @@ def test_full_end_to_end_workflow(client: TestClient):
     assert pin_res.json()["user"]["username"] == "rfs_admin"
     assert pin_res.json()["access_token"]
 
+    # 3c. Change admin PIN (confirm current PIN -> set new PIN)
+    wrong_cur = client.post(
+        "/api/auth/change-pin",
+        headers=headers,
+        json={"current_pin": "0000", "new_pin": "5678", "confirm_pin": "5678"},
+    )
+    assert wrong_cur.status_code == 400
+
+    mismatch_new = client.post(
+        "/api/auth/change-pin",
+        headers=headers,
+        json={"current_pin": "2402", "new_pin": "5678", "confirm_pin": "1111"},
+    )
+    assert mismatch_new.status_code == 400
+
+    changed_pin = client.post(
+        "/api/auth/change-pin",
+        headers=headers,
+        json={"current_pin": "2402", "new_pin": "5678", "confirm_pin": "5678"},
+    )
+    assert changed_pin.status_code == 200
+    assert client.post("/api/auth/pin-login", json={"pin": "2402"}).status_code == 401
+    assert client.post("/api/auth/pin-login", json={"pin": "5678"}).status_code == 200
+
     # 4. Product catalogue CRUD
     prod_list = client.get("/api/products", headers=headers)
     assert prod_list.status_code == 200

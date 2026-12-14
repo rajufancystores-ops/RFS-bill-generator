@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class LoginRequest(BaseModel):
@@ -9,6 +9,20 @@ class LoginRequest(BaseModel):
 
 class PinLoginRequest(BaseModel):
     pin: str = Field(..., min_length=1, max_length=20)
+
+
+class ChangePinRequest(BaseModel):
+    current_pin: str = Field(..., min_length=1, max_length=20)
+    new_pin: str = Field(..., min_length=4, max_length=4)
+    confirm_pin: str = Field(..., min_length=4, max_length=4)
+
+    @field_validator("new_pin", "confirm_pin")
+    @classmethod
+    def validate_four_digits(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not (len(cleaned) == 4 and cleaned.isdigit()):
+            raise ValueError("PIN must be exactly 4 digits")
+        return cleaned
 
 
 class UserResponse(BaseModel):

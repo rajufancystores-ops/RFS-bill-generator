@@ -42,6 +42,14 @@ export const authApi = {
     });
     return data;
   },
+  changePin: async (current_pin: string, new_pin: string, confirm_pin: string) => {
+    const { data } = await api.post<{ message: string }>('/api/auth/change-pin', {
+      current_pin,
+      new_pin,
+      confirm_pin,
+    });
+    return data;
+  },
   login: async (username: string, password: string) => {
     const { data } = await api.post<{ access_token: string; user: User }>('/api/auth/login', {
       username,
