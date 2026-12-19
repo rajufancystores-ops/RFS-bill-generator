@@ -117,8 +117,8 @@ export function DriveStoragePage() {
           Google Drive Cloud Storage
         </h1>
         <p className="text-sm text-[#6B5F49]">
-          Connect your Google Drive so every saved invoice PDF is backed up in your{' '}
-          <span className="font-semibold text-[#1D1D1D]">RFS Invoices</span> Drive folder and available to download here anytime.
+          Connect your Google Drive so every saved invoice is backed up automatically in{' '}
+          <span className="font-semibold text-[#1D1D1D]">RFS Invoices/Year/Month</span> folders and available to download here anytime.
         </p>
       </div>
 

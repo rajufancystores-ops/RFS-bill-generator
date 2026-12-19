@@ -1,5 +1,6 @@
 import json
-from datetime import datetime, timezone
+from collections import deque
+from datetime import date, datetime, timezone
 from io import BytesIO
 from urllib.parse import urlencode
 
@@ -20,6 +21,21 @@ from app.models.user import User
 GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 GOOGLE_USERINFO_URI = "https://www.googleapis.com/oauth2/v2/userinfo"
+DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder"
+MONTH_FOLDER_NAMES = (
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "may",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "oct",
+    "nov",
+    "dec",
+)
 DRIVE_SCOPES = [
     "https://www.googleapis.com/auth/drive.file",
     "https://www.googleapis.com/auth/userinfo.email",
@@ -152,6 +168,30 @@ def _load_credentials(db: Session, user: User) -> Credentials:
     return creds
 
 
+def _ensure_subfolder(service, parent_id: str | None, folder_name: str) -> str:
+    """Find or create a Google Drive folder under parent_id (or Drive root when None)."""
+    safe_name = folder_name.replace("'", "\\'")
+    parent_clause = f"'{parent_id}' in parents and " if parent_id else ""
+    query = (
+        f"name = '{safe_name}' and {parent_clause}"
+        f"mimeType = '{DRIVE_FOLDER_MIME}' and trashed = false"
+    )
+    found = service.files().list(q=query, fields="files(id, name)", pageSize=1).execute()
+    files = found.get("files", [])
+    if files:
+        return files[0]["id"]
+
+    body: dict[str, object] = {
+        "name": folder_name,
+        "mimeType": DRIVE_FOLDER_MIME,
+    }
+    if parent_id:
+        body["parents"] = [parent_id]
+
+    created = service.files().create(body=body, fields="id").execute()
+    return created["id"]
+
+
 def ensure_drive_folder(db: Session, user: User) -> str:
     """Ensure the 'RFS Invoices' folder exists in the user's Google Drive and return its folder ID."""
     creds = _load_credentials(db, user)
@@ -169,33 +209,27 @@ def ensure_drive_folder(db: Session, user: User) -> str:
         except Exception:
             pass
 
-    query = (
-        f"name = '{DRIVE_FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' "
-        "and trashed = false"
-    )
-    found = service.files().list(q=query, fields="files(id, name)", pageSize=1).execute()
-    files = found.get("files", [])
-    if files:
-        folder_id = files[0]["id"]
-    else:
-        created = (
-            service.files()
-            .create(
-                body={
-                    "name": DRIVE_FOLDER_NAME,
-                    "mimeType": "application/vnd.google-apps.folder",
-                },
-                fields="id",
-            )
-            .execute()
-        )
-        folder_id = created["id"]
+    folder_id = _ensure_subfolder(service, None, DRIVE_FOLDER_NAME)
 
     user.google_drive_folder_id = folder_id
     db.add(user)
     db.commit()
     db.refresh(user)
     return folder_id
+
+
+def ensure_invoice_date_folder(
+    db: Session, user: User, invoice_date: date, service=None
+) -> str:
+    """Ensure 'RFS Invoices/<year>/<month>' exists and return the month folder ID."""
+    root_folder_id = ensure_drive_folder(db, user)
+    if service is None:
+        creds = _load_credentials(db, user)
+        service = build("drive", "v3", credentials=creds, cache_discovery=False)
+
+    year_folder_id = _ensure_subfolder(service, root_folder_id, str(invoice_date.year))
+    month_name = MONTH_FOLDER_NAMES[invoice_date.month - 1]
+    return _ensure_subfolder(service, year_folder_id, month_name)
 
 
 def _upsert_drive_file(
@@ -208,6 +242,21 @@ def _upsert_drive_file(
 ) -> dict:
     media = MediaIoBaseUpload(BytesIO(file_bytes), mimetype=mime_type, resumable=False)
     target_id = existing_file_id
+    old_parents: list[str] = []
+
+    if target_id:
+        try:
+            meta = (
+                service.files()
+                .get(fileId=target_id, fields="id, parents, trashed")
+                .execute()
+            )
+            if not meta or meta.get("trashed"):
+                target_id = None
+            else:
+                old_parents = meta.get("parents", []) or []
+        except Exception:
+            target_id = None
 
     if not target_id:
         safe_name = filename.replace("'", "\\'")
@@ -219,16 +268,17 @@ def _upsert_drive_file(
 
     if target_id:
         try:
-            return (
-                service.files()
-                .update(
-                    fileId=target_id,
-                    body={"name": filename},
-                    media_body=media,
-                    fields="id, webViewLink",
-                )
-                .execute()
-            )
+            update_kwargs: dict[str, object] = {
+                "fileId": target_id,
+                "body": {"name": filename},
+                "media_body": media,
+                "fields": "id, webViewLink",
+            }
+            if folder_id not in old_parents:
+                update_kwargs["addParents"] = folder_id
+                if old_parents:
+                    update_kwargs["removeParents"] = ",".join(old_parents)
+            return service.files().update(**update_kwargs).execute()
         except Exception:
             pass
 
@@ -246,10 +296,11 @@ def _upsert_drive_file(
 def upload_invoice_pdf_to_drive(
     db: Session, user: User, invoice: Invoice, pdf_bytes: bytes, jpg_bytes: bytes | None = None
 ) -> Invoice:
-    """Upload or update an invoice PDF (and optional JPG) inside 'RFS Invoices' Drive folder."""
+    """Upload or update an invoice PDF (and optional JPG) inside 'RFS Invoices/<year>/<month>'."""
     creds = _load_credentials(db, user)
-    folder_id = ensure_drive_folder(db, user)
     service = build("drive", "v3", credentials=creds, cache_discovery=False)
+    target_date = invoice.invoice_date or datetime.now(timezone.utc).date()
+    folder_id = ensure_invoice_date_folder(db, user, target_date, service=service)
 
     uploaded = _upsert_drive_file(
         service=service,
@@ -279,23 +330,40 @@ def upload_invoice_pdf_to_drive(
 
 
 def list_drive_invoice_files(db: Session, user: User) -> list[dict]:
-    """List saved invoice files from the user's 'RFS Invoices' Google Drive folder."""
+    """List saved invoice files from 'RFS Invoices' and its year/month subfolders."""
     creds = _load_credentials(db, user)
-    folder_id = ensure_drive_folder(db, user)
+    root_folder_id = ensure_drive_folder(db, user)
     service = build("drive", "v3", credentials=creds, cache_discovery=False)
 
-    query = f"'{folder_id}' in parents and trashed = false"
-    result = (
-        service.files()
-        .list(
-            q=query,
-            orderBy="modifiedTime desc",
-            pageSize=100,
-            fields="files(id, name, mimeType, size, modifiedTime, webViewLink)",
+    queue: deque[str] = deque([root_folder_id])
+    visited: set[str] = set()
+    invoice_files: list[dict] = []
+
+    while queue:
+        current_folder_id = queue.popleft()
+        if current_folder_id in visited:
+            continue
+        visited.add(current_folder_id)
+
+        query = f"'{current_folder_id}' in parents and trashed = false"
+        result = (
+            service.files()
+            .list(
+                q=query,
+                orderBy="modifiedTime desc",
+                pageSize=100,
+                fields="files(id, name, mimeType, size, modifiedTime, webViewLink)",
+            )
+            .execute()
         )
-        .execute()
-    )
-    return result.get("files", [])
+        for entry in result.get("files", []):
+            if entry.get("mimeType") == DRIVE_FOLDER_MIME:
+                queue.append(entry["id"])
+            else:
+                invoice_files.append(entry)
+
+    invoice_files.sort(key=lambda f: f.get("modifiedTime") or "", reverse=True)
+    return invoice_files[:100]
 
 
 def download_drive_file(db: Session, user: User, file_id: str) -> tuple[bytes, str, str]:
